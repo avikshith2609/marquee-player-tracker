@@ -1,4 +1,10 @@
 ### What's new
+- **Skip intro, +10 s and the time bar no longer start some videos over:** Matroska files without a usable index (some streams from Nuvio or Stremio) couldn't be sought in, so every jump went back to 0:00. Prism Player now finds the place in such a file itself, so skipping, double taps, the time bar and resuming work in them too. In the few videos that really can't be sought in, the Skip button isn't offered and a double tap does nothing, instead of starting over.
+- **The glass no longer slips out of its frame:** pulling a list past its top or bottom left the bars' and buttons' glass drawn below their outlines.
+- **Pictures left clear:** a show's name, episode and tick are under its picture, not over it; the same on the Files page and for trailers.
+- **One row at the top on a tablet:** the title, the tabs (or the month, or the search field) and the menu share it, and the calendar starts right under it. Today and what's left of the month are one list.
+- **Files:** one row of your next episodes and one of the newest videos, with *See all* for the rest.
+- **AI picks:** quicker, and when the day's free requests for Gemini's main model are used up it goes on with the smaller one, which has more.
 - **The tracker, from your notes:**
   - *Less empty space, smaller tiles:* the title sits at the top with the tabs right under it (beside it once you scroll), and the shows you're watching are four to a row on a tablet held upright, each a picture with its episode and tick on frosted glass.
   - *Calendar:* it opens at the top, on the month. On a tablet each day shows the posters of what's out; tap a day for just that day. Below, today and what's coming come before what's been.

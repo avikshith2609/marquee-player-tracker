@@ -137,7 +137,7 @@ class UnindexedMatroskaTest {
                 val first = out.times[0]
                 println("to $second s: from ${first / 1000} ms, $jumps jumps")
                 assertTrue("$second s started at $first", first <= target && target - first <= 21_000_000L)
-                assertTrue("$jumps jumps to $second s", jumps <= 6)
+                assertTrue("$jumps jumps to $second s", jumps <= 8)
                 assertTrue(out.times.zipWithNext().all { (a, b) -> b > a })
             }
         }

@@ -184,49 +184,54 @@ internal class UnindexedMatroska(private val inner: Extractor) : Extractor {
 
         override fun getSeekPoints(timeUs: Long): SeekMap.SeekPoints {
             val aim = aim(timeUs)
-            val position = if (aim <= NEAR) first else guess(aim - NEAR / 2, first, 0, length, duration)
+            val position = if (aim <= NEAR) first else first + ((length - first) * ((aim - NEAR / 2) / duration.toDouble())).toLong()
             return SeekMap.SeekPoints(SeekPoint(timeUs, position.coerceIn(first, length)))
         }
     }
 
-    /** The search for the cluster to play [timeUs] from. */
-    private inner class Search(private val estimate: Estimate, timeUs: Long) {
+    /**
+     * The search for the cluster to play [timeUs] from, by false position (the Illinois method): a straight line
+     * between the last cluster known to be before the time and the first known to be after it says where to look
+     * next, and an end that stays put twice counts for less. One to three looks in most videos.
+     */
+    private inner class Search(estimate: Estimate, timeUs: Long) {
         private val aim = aim(timeUs)
-        // The last cluster known to be before it, and the first after it (nothing starts between [end] and that one)
+        private val goal = aim - NEAR / 2
         private var before = estimate.first
-        private var beforeTime = 0L
         private var after = estimate.length
-        private var afterTime = estimate.durationUs
+        /** Nothing starts between here and [after]. */
         private var end = estimate.length
+        /** How far off the two are, in time. */
+        private var short = -goal.toDouble()
+        private var over = (estimate.durationUs - goal).toDouble().coerceAtLeast(1.0)
+        private var side = 0
         private var tries = 0
-        private var found = false
+        private var settled = false
 
         /** True when [input] is where to play from; otherwise [go] says where to look next. */
         fun look(input: ExtractorInput, go: PositionHolder): Boolean {
-            while (!found) {
+            while (true) {
                 val from = input.position
-                val time = nextCluster(input, end)
+                val time = nextCluster(input, if (settled) Long.MAX_VALUE else end)
+                if (settled) return true
                 if (time in 0..aim) {
-                    before = input.position
-                    beforeTime = time
                     // Near enough before it, with room for a whole picture (a key frame) in between
                     if (aim - time <= NEAR || tries >= TRIES) return true
+                    before = input.position
+                    short = (time - goal).toDouble()
+                    if (side < 0) over /= 2
+                    side = -1
                 } else {
-                    if (time >= 0) {
-                        after = input.position
-                        afterTime = time
-                    }
+                    after = if (time >= 0) input.position else from
+                    if (time >= 0) over = (time - goal).toDouble()
                     end = from
+                    if (side > 0) short /= 2
+                    side = 1
                 }
                 tries++
-                val next = when {
-                    end - before <= SMALL || tries > TRIES -> {
-                        found = true
-                        before
-                    }
-                    tries <= TRIES / 2 -> guess(aim - NEAR / 2, before, beforeTime, after, afterTime).coerceIn(before + 1, end - 1)
-                    else -> before + (end - before) / 2
-                }
+                settled = end - before <= SMALL || tries > TRIES
+                val next = if (settled) before
+                else (before + ((after - before) * (-short / (over - short))).toLong()).coerceIn(before + 1, end - 1)
                 val ahead = next - input.position
                 if (ahead !in 0..SKIP) {
                     go.position = next
@@ -234,7 +239,6 @@ internal class UnindexedMatroska(private val inner: Extractor) : Extractor {
                 }
                 input.skipFully(ahead.toInt())
             }
-            return true
         }
     }
 
@@ -246,14 +250,11 @@ internal class UnindexedMatroska(private val inner: Extractor) : Extractor {
         /** Playing may start this much before the time asked for (what's before it isn't shown). */
         private const val NEAR = 12_000_000L
         private const val KEY_FRAME = 2_500_000L
-        private const val TRIES = 8
-        private const val SMALL = 256 * 1024L
+        private const val TRIES = 10
+        private const val SMALL = 32 * 1024L
         private const val SKIP = 1024 * 1024L
 
         private fun aim(timeUs: Long) = maxOf(0L, timeUs - KEY_FRAME)
 
-        private fun guess(time: Long, from: Long, fromTime: Long, to: Long, toTime: Long): Long =
-            if (toTime <= fromTime) from
-            else from + ((to - from) * ((time - fromTime).coerceAtLeast(0) / (toTime - fromTime).toDouble()).coerceAtMost(1.0)).toLong()
     }
 }

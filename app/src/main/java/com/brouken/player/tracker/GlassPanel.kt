@@ -190,10 +190,7 @@ open class GlassPanel(protected val ui: Ui, private val source: View, private va
         try {
             canvas.drawColor(ui.page)
             canvas.translate((theirs[0] - mine[0] + margin).toFloat(), (theirs[1] - mine[1] + margin).toFloat())
-            if (oldWay) {
-                canvas.translate(-source.scrollX.toFloat(), -source.scrollY.toFloat())
-                source.draw(canvas)
-            } else canvas.drawRenderNode(under())
+            canvas.drawRenderNode(under())
         } finally {
             node.endRecording()
         }
@@ -224,9 +221,6 @@ open class GlassPanel(protected val ui: Ui, private val source: View, private va
     companion object {
         @Volatile
         private var broken = false
-        @Volatile
-        @JvmField
-        var oldWay = false
     }
 }
 
