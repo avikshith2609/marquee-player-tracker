@@ -1,4 +1,4 @@
-<p align="center"><img src="web_hi_res_512.png" width="128" alt="Marquee icon: a cinema ticket with a prism for a play button"></p>
+<p align="center"><img src=".github/icon.png" width="128" alt="Marquee icon: a cinema ticket with a prism for a play button"></p>
 
 # Marquee
 

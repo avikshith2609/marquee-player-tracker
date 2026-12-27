@@ -9,8 +9,8 @@
     <group
         android:translateX="54"
         android:translateY="54"
-        android:scaleX="0.1406"
-        android:scaleY="0.1406"
+        android:scaleX="0.1615"
+        android:scaleY="0.1615"
         android:rotation="-18">
         <path
             android:fillColor="#FFFFFF"
