@@ -23,6 +23,17 @@ jobs:
           java-version: 21
           cache: gradle
 
+      # What the build downloads is kept between builds (Maven Central turns down a build now and then
+      # when all of it is asked for each time)
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: gradle-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
+          restore-keys: gradle-
+
       - name: Unit tests (Dolby Vision profile 7 to 8.1 conversion)
         run: ./gradlew --no-daemon :app:testLatestUniversalDebugUnitTest
 
