@@ -312,8 +312,8 @@ class Segments(private val ui: Ui, labels: List<String>, selected: Int, private 
     private val row = LinearLayout(context)
     private val pill = View(context)
     private val items = ArrayList<TextView>()
-    // (five tabs on a phone: smaller, so none is cut off)
-    private val tight = labels.size > 4 && context.resources.configuration.screenWidthDp < 520
+    // (long names on a phone: smaller, so none is cut off)
+    private val tight = labels.sumOf { it.length } > 26 && context.resources.configuration.screenWidthDp < 520
     var selected = selected
         private set
 

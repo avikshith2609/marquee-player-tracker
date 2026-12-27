@@ -125,10 +125,16 @@ class TrackerScreensTest {
         settle(activity)
         until { layout(activity); texts(activity).any { it.text.toString() == "Lately" } }
         dump("$name shows", activity)
-        for (tab in listOf("Upcoming", "Watchlist", "Completed", "Stopped")) {
+        for (tab in listOf("Upcoming", "Watchlist", "Completed")) {
             click(activity, tab)
             dump("$name shows/$tab", activity)
         }
+        // The stopped shows: folded away after the completed ones, until tapped
+        assertTrue(texts(activity).none { it.text.toString() == "Given Up" })
+        click(activity, "Stopped, 1")
+        until { layout(activity); texts(activity).any { it.text.toString() == "Given Up" } }
+        click(activity, "Stopped, 1")
+        until { layout(activity); texts(activity).none { it.text.toString() == "Given Up" } }
         click(activity, "Movies")
         dump("$name movies", activity)
         assertTrue(texts(activity).any { it.text.toString() == "Film To See" })
