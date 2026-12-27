@@ -1001,12 +1001,16 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    /** The title's poster, for the video widget (instead of a frame of the video), now it's known which it is. */
-    private void findWidgetPoster(@Nullable String imdbId, int tmdbId, boolean series) {
+    /** The title's poster, for the video widget (instead of a frame of the video). */
+    private void findWidgetPoster() {
         if (mPrefs.mediaUri == null || Utils.isTvBox(this)) {
             return;
         }
-        com.brouken.player.widget.TitlePoster.find(this, mPrefs.mediaUri.toString(), imdbId, tmdbId, series,
+        // (its name isn't looked up online with everything that needs it turned off)
+        final boolean online = mPrefs.loadingLogo || mPrefs.pauseRatings || mPrefs.skipOnline || "auto".equals(mPrefs.upscale);
+        com.brouken.player.widget.TitlePoster.start(this, mPrefs.mediaUri.toString(), mediaTitle != null ? mediaTitle.title : null,
+                mediaTitle != null ? mediaTitle.year : null, apiSeason > 0 || (mediaTitle != null && mediaTitle.episode != null),
+                apiImdbId, apiTmdbId == null ? -1 : wholeNumber(apiTmdbId), online,
                 () -> com.brouken.player.widget.TitlePoster.keep(this, widgetKey()));
     }
 
@@ -6303,12 +6307,7 @@ public class PlayerActivity extends Activity {
         titleLookupUri = mPrefs.mediaUri;
         skipVideoChanged();
         loadApiArtwork();
-        com.brouken.player.widget.TitlePoster.start(mPrefs.mediaUri.toString());
-        final boolean idsSent = apiImdbId != null || apiTmdbId != null;
-        if (idsSent) {
-            findWidgetPoster(apiImdbId, apiTmdbId == null ? -1 : wholeNumber(apiTmdbId),
-                    apiSeason > 0 || (mediaTitle != null && mediaTitle.episode != null));
-        }
+        findWidgetPoster();
         titleLogo = null;
         titleLogoLocal = false;
         titleBackdrop = null;
@@ -6338,9 +6337,6 @@ public class PlayerActivity extends Activity {
                     onTitleOrigin(meta);
                     // Its IMDb id, for the intro and credits times
                     onTitleIdFound(meta.imdbId);
-                    if (!idsSent) {
-                        findWidgetPoster(meta.imdbId, -1, series);
-                    }
                     if (mPrefs.pauseRatings) {
                         int season = 0;
                         int episode = 0;
