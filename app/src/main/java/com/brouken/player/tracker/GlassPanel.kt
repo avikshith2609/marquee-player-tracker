@@ -158,6 +158,26 @@ open class GlassPanel(protected val ui: Ui, private val source: View, private va
         return RenderEffect.createRuntimeShaderEffect(shader, "content")
     }
 
+    /**
+     * What's under the glass, in a picture of its own, a new one each time. A list pulled past its end is
+     * stretched, and Android puts that stretch on whatever picture the list is being drawn into, where it stays:
+     * drawn straight into the glass's, it left the glass stretched out of its frame for good.
+     */
+    @RequiresApi(31)
+    private fun under(): RenderNode {
+        val under = RenderNode("under")
+        under.setPosition(0, 0, source.width, source.height)
+        val canvas = under.beginRecording(source.width, source.height)
+        try {
+            // (a view's own scrolling is applied by whoever draws it: here, that's this)
+            canvas.translate(-source.scrollX.toFloat(), -source.scrollY.toFloat())
+            source.draw(canvas)
+        } finally {
+            under.endRecording()
+        }
+        return under
+    }
+
     private fun record() {
         if (Build.VERSION.SDK_INT < 31) return
         val node = node ?: return
@@ -170,9 +190,7 @@ open class GlassPanel(protected val ui: Ui, private val source: View, private va
         try {
             canvas.drawColor(ui.page)
             canvas.translate((theirs[0] - mine[0] + margin).toFloat(), (theirs[1] - mine[1] + margin).toFloat())
-            // (a view's own scrolling is applied by whoever draws it: here, that's this)
-            canvas.translate(-source.scrollX.toFloat(), -source.scrollY.toFloat())
-            source.draw(canvas)
+            canvas.drawRenderNode(under())
         } finally {
             node.endRecording()
         }

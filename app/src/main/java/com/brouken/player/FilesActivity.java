@@ -36,7 +36,6 @@ import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 
 import com.brouken.player.tracker.Episode;
-import com.brouken.player.tracker.Frost;
 import com.brouken.player.tracker.Look;
 import com.brouken.player.tracker.NavBar;
 import com.brouken.player.tracker.Posters;
@@ -549,8 +548,9 @@ public class FilesActivity extends Activity {
             final List<View> shows = new ArrayList<>();
             final int columns = columns(200, 2);
             final int width = (usable - (columns - 1) * dp(GAP)) / columns;
-            for (ShowSummary show : nextUp.subList(0, Math.min(nextUp.size(), columns * 2))) {
-                shows.add(showTile(show, width, width * 9 / 16));
+            // (one row: four on a tablet held upright, or on a phone, two and two)
+            for (ShowSummary show : nextUp.subList(0, Math.min(nextUp.size(), Math.max(4, columns)))) {
+                shows.add(showTile(show, width, width * 9 / 16 + dp(CAPTION)));
             }
             grid(content, shows, columns);
         }
@@ -571,12 +571,12 @@ public class FilesActivity extends Activity {
             }));
             content.addView(note);
         } else if (recent != null && !recent.isEmpty()) {
-            heading(getString(R.string.files_recent));
+            heading(getString(R.string.files_recent), getString(R.string.tracker_see_all), this::openDeviceVideos);
             final List<View> videos = new ArrayList<>();
             final int columns = columns(200, 2);
             final int width = (usable - (columns - 1) * dp(GAP)) / columns;
-            for (Recent video : recent.subList(0, Math.min(recent.size(), Math.max(6, columns * 3)))) {
-                videos.add(videoTile(video, width, width * 9 / 16));
+            for (Recent video : recent.subList(0, Math.min(recent.size(), Math.max(4, columns)))) {
+                videos.add(videoTile(video, width, width * 9 / 16 + dp(CAPTION)));
             }
             grid(content, videos, columns);
         }
@@ -642,10 +642,24 @@ public class FilesActivity extends Activity {
     }
 
     private void heading(String title) {
+        heading(title, null, null);
+    }
+
+    private void heading(String title, @Nullable String action, @Nullable Runnable run) {
+        final LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(dp(46));
+        line.setPadding(dp(4), dp(10), 0, dp(4));
         final TextView view = ui.text(17, ui.getText(), ui.getBold(), 1);
         view.setText(title);
-        view.setPadding(dp(4), dp(24), 0, dp(12));
-        content.addView(view);
+        line.addView(view, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        if (action != null && run != null) {
+            line.addView(ui.link(action, v -> {
+                run.run();
+                return kotlin.Unit.INSTANCE;
+            }));
+        }
+        content.addView(line);
     }
 
     /** An icon in a drop of glass (the accent's color). */
@@ -682,39 +696,42 @@ public class FilesActivity extends Activity {
         return tile;
     }
 
-    /** A picture filling a tile, with what it is on frosted glass at its bottom; returns {tile, image, frost}. */
-    private Object[] pictureTile(String title, String detail, float titleSp, float radius) {
-        final FrameLayout tile = new FrameLayout(this);
+    /** How tall what's under a tile's picture is. */
+    private static final int CAPTION = 54;
+
+    /**
+     * A tile: a picture, and under it what it is. Returns {the tile, its picture, the frame around the picture
+     * (for a label on it), and the tile as a column (for a bar under the picture)}.
+     */
+    private Object[] pictureTile(String title, String detail, float titleSp, float radius, int captionDp) {
+        final LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
         ui.pressable(tile, ui.surface(radius), radius);
         GlassDrawable.makePressable(tile);
         ui.clip(tile, radius);
+        final FrameLayout frame = new FrameLayout(this);
         final ImageView image = new ImageView(this);
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        tile.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        image.setBackgroundColor(ui.getRaised());
+        frame.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        tile.addView(frame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         final LinearLayout caption = new LinearLayout(this);
         caption.setOrientation(LinearLayout.VERTICAL);
-        caption.setPadding(dp(12), dp(8), dp(12), dp(8));
-        final Frost frost = new Frost(ui, radius - 6);
-        caption.setBackground(frost);
-        final TextView name = ui.text(titleSp, Color.WHITE, ui.getSemibold(), 1);
+        caption.setGravity(Gravity.CENTER_VERTICAL);
+        caption.setPadding(dp(13), 0, dp(13), 0);
+        final TextView name = ui.text(titleSp, ui.getText(), ui.getSemibold(), 1);
         name.setText(title);
         caption.addView(name);
         if (detail != null && !detail.isEmpty()) {
-            final TextView under = ui.text(titleSp - 1.5f, 0xD9FFFFFF, ui.getRegular(), 1);
+            final TextView under = ui.text(titleSp - 1.5f, ui.getSecondary(), ui.getRegular(), 1);
             under.setText(detail);
             final LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             at.topMargin = dp(3);
             caption.addView(under, at);
         }
-        caption.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            frost.at(l, t);
-            v.invalidate();
-        });
-        final FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        at.setMargins(dp(6), 0, dp(6), dp(6));
-        tile.addView(caption, at);
+        tile.addView(caption, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(captionDp)));
         tile.setContentDescription(title);
-        return new Object[]{tile, image, frost, caption};
+        return new Object[]{tile, image, frame, tile};
     }
 
     /** The video played last, on the frame it was left on; null when there's none. */
@@ -725,21 +742,20 @@ public class FilesActivity extends Activity {
             return null;
         }
         final String detail = last.positionMs > 0 ? getString(R.string.home_resume_at, Utils.formatMilis(last.positionMs)) : getString(R.string.home_play_again);
-        final Object[] parts = pictureTile(last.title, last.detail.isEmpty() ? detail : last.detail + "  ·  " + detail, 16, 22);
-        final FrameLayout tile = (FrameLayout) parts[0];
+        final Object[] parts = pictureTile(last.title, last.detail.isEmpty() ? detail : last.detail + "  ·  " + detail, 16, 22, 62);
+        final LinearLayout tile = (LinearLayout) parts[0];
         final ImageView image = (ImageView) parts[1];
-        final Frost frost = (Frost) parts[2];
+        final FrameLayout frame = (FrameLayout) parts[2];
         if (last.durationMs > 0) {
-            final View bar = ui.progress(last.positionMs / (float) last.durationMs, true);
-            final LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3));
-            at.topMargin = dp(8);
-            ((LinearLayout) parts[3]).addView(bar, at);
+            // (between the picture and its name)
+            tile.addView(ui.progress(last.positionMs / (float) last.durationMs), 1,
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
         }
         final TextView label = ui.badge(getString(R.string.home_continue), 0xFFF4F4F4, 0x99101012);
         final FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.START);
         corner.setMargins(dp(10), dp(10), 0, 0);
-        tile.addView(label, corner);
+        frame.addView(label, corner);
         tile.setOnClickListener(v -> {
             // (one another app opened: that app has the link)
             Intent intent = last.own || last.openedBy == null ? null : getPackageManager().getLaunchIntentForPackage(last.openedBy);
@@ -751,10 +767,7 @@ public class FilesActivity extends Activity {
         io.execute(() -> {
             final android.graphics.Bitmap still = WatchHistory.still(this, last);
             if (still != null) {
-                main.post(() -> tile.post(() -> {
-                    image.setImageBitmap(still);
-                    frost.picture(still, tile.getWidth(), tile.getHeight());
-                }));
+                main.post(() -> image.setImageBitmap(still));
             }
         });
         return tile;
@@ -765,26 +778,21 @@ public class FilesActivity extends Activity {
         final Title title = show.getEntry().getTitle();
         final Episode next = show.getNext();
         final String episode = next == null ? null : next.getTitle() == null ? next.getLabel() : next.getLabel() + " · " + next.getTitle();
-        final Object[] parts = pictureTile(title.getTitle(), episode, 13.5f, 20);
+        final Object[] parts = pictureTile(title.getTitle(), episode, 14, 20, CAPTION);
         final View tile = (View) parts[0];
-        final Frost frost = (Frost) parts[2];
         tile.setLayoutParams(new LinearLayout.LayoutParams(width, height));
         tile.setOnClickListener(v -> startActivity(new Intent(this, TitleActivity.class).putExtra(TitleActivity.EXTRA_ID, title.getId())));
         final String still = next != null && next.getStill() != null ? next.getStill() : TrackerOnline.INSTANCE.backdrop(title);
-        Posters.INSTANCE.load((ImageView) parts[1], still, "w780", Math.min(780, width), Color.TRANSPARENT, picture -> {
-            frost.picture(picture, width, height);
-            return kotlin.Unit.INSTANCE;
-        });
+        Posters.INSTANCE.load((ImageView) parts[1], still, "w780", Math.min(780, width), ui.getRaised(), null);
         return tile;
     }
 
     private View videoTile(Recent video, int width, int height) {
         final int dot = video.name.lastIndexOf('.');
         final Object[] parts = pictureTile(dot > 0 ? video.name.substring(0, dot) : video.name,
-                video.durationMs > 0 ? Utils.formatMilis(video.durationMs) : null, 13.5f, 20);
+                video.durationMs > 0 ? Utils.formatMilis(video.durationMs) : null, 14, 20, CAPTION);
         final View tile = (View) parts[0];
         final ImageView image = (ImageView) parts[1];
-        final Frost frost = (Frost) parts[2];
         tile.setLayoutParams(new LinearLayout.LayoutParams(width, height));
         tile.setOnClickListener(v -> play(Collections.singletonList(video.uri), Collections.singletonList(video.name), 0));
         tile.setOnLongClickListener(v -> {
@@ -794,7 +802,6 @@ public class FilesActivity extends Activity {
         final android.graphics.Bitmap ready = thumbnails.get(video.uri);
         if (ready != null) {
             image.setImageBitmap(ready);
-            frost.picture(ready, width, height);
             return tile;
         }
         io.execute(() -> {
@@ -803,7 +810,6 @@ public class FilesActivity extends Activity {
                 main.post(() -> {
                     thumbnails.put(video.uri, thumbnail);
                     image.setImageBitmap(thumbnail);
-                    frost.picture(thumbnail, width, height);
                 });
             }
         });
