@@ -39,6 +39,32 @@ object TrackerOnline {
     /** Its wide picture, likewise. */
     fun backdrop(title: Title): String? = title.backdrop ?: title.imdb?.let { "https://images.metahub.space/background/medium/$it/img" }
 
+    /** A title's wide artwork: one with its name on it ([titled]), or else a plain one and its [logo] to put on it. */
+    class Wide(val titled: String?, val plain: String?, val logo: String?)
+
+    /** From TMDB, in the device's language or in English; without its key, or with nothing there, Metahub's. */
+    fun wide(context: Context, title: Title): Wide {
+        val logo = title.imdb?.let { "https://images.metahub.space/logo/medium/$it/img" }
+        val known = Wide(null, backdrop(title), logo)
+        val key = tmdbKey(context)
+        if (key.isEmpty()) return known
+        val id = title.tmdb ?: title.imdb?.let { findTmdb(key, it, title.type) } ?: return known
+        val languages = listOf(Locale.getDefault().language, "en").distinct()
+        val images = tmdb(key, "/${if (title.isShow) "tv" else "movie"}/$id/images", "include_image_language=" + (languages + "null").joinToString(",")) ?: return known
+        val found = pickWide(images, languages)
+        return Wide(found.titled, found.plain ?: known.plain, found.logo ?: known.logo)
+    }
+
+    /** The first (the most liked) of each kind, in the first of [languages] that has one. */
+    internal fun pickWide(images: JSONObject, languages: List<String>): Wide {
+        val backdrops = objects(images.optJSONArray("backdrops")).filter { it.optDouble("aspect_ratio", 1.78) > 1.5 }
+        fun JSONObject.path() = str("file_path").takeIf { it.isNotBlank() }
+        fun first(from: List<JSONObject>) = languages.firstNotNullOfOrNull { l -> from.firstOrNull { it.str("iso_639_1") == l }?.path() }
+        return Wide(first(backdrops), backdrops.firstOrNull { it.str("iso_639_1").isEmpty() }?.path(),
+            // (Android doesn't read SVG)
+            first(objects(images.optJSONArray("logos")).filter { !it.str("file_path").endsWith(".svg") }))
+    }
+
     /** A picture's address: TMDB paths ("/abc.jpg") at a size, full addresses as they are. */
     fun image(path: String?, size: String = "w342"): String? = when {
         path.isNullOrBlank() -> null

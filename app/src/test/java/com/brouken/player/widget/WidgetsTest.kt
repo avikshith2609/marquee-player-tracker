@@ -103,6 +103,22 @@ class WidgetsTest {
         assertEquals(3, ended)
     }
 
+    /** TMDB's list of a title's pictures: the ones with its name on them, in the device's language first. */
+    @Test
+    fun theWidePosterHasTheTitleOnIt() {
+        fun picture(path: String, language: String?, ratio: Double) = org.json.JSONObject().put("file_path", path)
+            .put("iso_639_1", language ?: org.json.JSONObject.NULL).put("aspect_ratio", ratio)
+        val images = org.json.JSONObject()
+            .put("backdrops", org.json.JSONArray().put(picture("/plain.jpg", null, 1.78)).put(picture("/en.jpg", "en", 1.78)).put(picture("/en2.jpg", "en", 1.78)).put(picture("/de.jpg", "de", 1.78)))
+            .put("logos", org.json.JSONArray().put(picture("/logo.svg", "en", 3.0)).put(picture("/logo.png", "en", 3.0)))
+        val english = com.brouken.player.tracker.TrackerOnline.pickWide(images, listOf("en"))
+        assertEquals("/en.jpg", english.titled)
+        assertEquals("/plain.jpg", english.plain)
+        assertEquals("/logo.png", english.logo)
+        assertEquals("/de.jpg", com.brouken.player.tracker.TrackerOnline.pickWide(images, listOf("de", "en")).titled)
+        assertEquals("/en.jpg", com.brouken.player.tracker.TrackerOnline.pickWide(images, listOf("fr", "en")).titled)
+    }
+
     @Test
     fun aPosterKeepsItsShape() {
         val beside = PrismWidgets.Plan.of(true, true, 507f, 182f, 1f)
