@@ -27,7 +27,7 @@ android {
         }
     }
     base {
-        archivesName = "PrismPlayer.v${defaultConfig.versionName}"
+        archivesName = "Marquee.v${defaultConfig.versionName}"
     }
     buildTypes {
         release {

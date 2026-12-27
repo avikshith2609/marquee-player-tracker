@@ -1,17 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prism Player icon, line drawing: the play button. The monochrome layer of the adaptive icon
-     (themed icons use its alpha only). -->
+<!-- Marquee's icon as a line drawing: the ticket, the play button and the perforation cut out of it. The
+     monochrome layer of the adaptive icon (themed icons use its alpha only). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:pathData="M40.500,40.500Q40.500,33.000 46.955,36.819L69.545,50.181Q76.000,54.000 69.545,57.819L46.955,71.181Q40.500,75.000 40.500,67.500Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="3.6"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M45.470,45.320Q45.470,41.820 48.482,43.602L63.048,52.218Q66.060,54.000 63.048,55.782L48.482,64.398Q45.470,66.180 45.470,62.680Z"
-        android:fillColor="#FFFFFF" />
+    <group
+        android:translateX="54"
+        android:translateY="54"
+        android:scaleX="0.1406"
+        android:scaleY="0.1406"
+        android:rotation="-18">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M-125,-101H125A36,36 0 0 1 161,-65V-27A27,27 0 0 0 161,27V65A36,36 0 0 1 125,101H-125A36,36 0 0 1 -161,65V27A27,27 0 0 0 -161,-27V-65A36,36 0 0 1 -125,-101ZM-84.2,-36.6A17,17 0 0 1 -58.7,-51.4L4.8,-14.7A17,17 0 0 1 4.8,14.7L-58.7,51.4A17,17 0 0 1 -84.2,36.6ZM75,-57A5,5 0 0 1 85,-57V-47A5,5 0 0 1 75,-47ZM75,-21A5,5 0 0 1 85,-21V-11A5,5 0 0 1 75,-11ZM75,15A5,5 0 0 1 85,15V25A5,5 0 0 1 75,25ZM75,51A5,5 0 0 1 85,51V61A5,5 0 0 1 75,61Z" />
+    </group>
 </vector>

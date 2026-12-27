@@ -239,6 +239,12 @@ class TrackerActivity : Activity() {
             rebuild()
         }
         refreshFromDatabases(false)
+        // What the player marked watched since the last time
+        val finished = Finished.news(this)
+        if (finished.isNotEmpty()) root.post {
+            snack(if (finished.size == 1) getString(R.string.tracker_finished, finished[0].label)
+            else resources.getQuantityString(R.plurals.tracker_finished_many, finished.size, finished.size, finished.last().label), 9000) { Finished.undo(finished) }
+        }
         // A newer release, at most every 12 hours
         Updater.checkNow(this)
     }
@@ -1117,7 +1123,7 @@ class TrackerActivity : Activity() {
 
     private fun pickExport() {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
-            .putExtra(Intent.EXTRA_TITLE, "prism-player-library-${TrackerStore.today()}.zip")
+            .putExtra(Intent.EXTRA_TITLE, "marquee-library-${TrackerStore.today()}.zip")
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REQUEST_EXPORT)
@@ -1174,7 +1180,7 @@ class TrackerActivity : Activity() {
         }
     }
 
-    private fun snack(message: String, undo: (() -> Unit)?) {
+    private fun snack(message: String, forMs: Long = 4500, undo: (() -> Unit)?) {
         snack?.let { root.removeView(it) }
         val panel = GlassPanel(ui, list, 26f, Glass.MENU)
         val row = LinearLayout(this)
@@ -1197,7 +1203,7 @@ class TrackerActivity : Activity() {
         panel.alpha = 0f
         panel.translationY = ui.dp(12).toFloat()
         panel.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(Ui.EASE).start()
-        main.postDelayed({ hideSnack(panel) }, 4500)
+        main.postDelayed({ hideSnack(panel) }, forMs)
     }
 
     private fun hideSnack(panel: View) {

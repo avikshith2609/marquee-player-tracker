@@ -17,6 +17,12 @@
             app:title="@string/pref_app_colors"
             app:useSimpleSummaryProvider="true" />
 
+        <SwitchPreferenceCompat
+            app:key="trackerMarks"
+            app:defaultValue="true"
+            app:summary="@string/pref_tracker_marks_summary"
+            app:title="@string/pref_tracker_marks" />
+
         <ListPreference
             app:defaultValue="auto"
             app:entries="@array/file_access_entries"

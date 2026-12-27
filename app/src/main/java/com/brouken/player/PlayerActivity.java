@@ -2300,6 +2300,7 @@ public class PlayerActivity extends Activity {
 
             if (haveMedia) {
                 // Prevent overwriting temporarily inaccessible media position
+                markIfWatched();
                 if (player.isCurrentMediaItemSeekable()) {
                     mPrefs.updatePosition(player.getCurrentPosition());
                     rememberForApp(player.getCurrentPosition());
@@ -5327,6 +5328,7 @@ public class PlayerActivity extends Activity {
                 }
             } else if (state == Player.STATE_ENDED) {
                 playbackFinished = true;
+                markIfWatched();
                 if (playlist != null) {
                     onPlaylistItemEnded();
                 } else if (apiAccess) {
@@ -5866,7 +5868,7 @@ public class PlayerActivity extends Activity {
         final Format videoFormat = player != null ? player.getVideoFormat() : null;
         final Format audioFormat = player != null ? player.getAudioFormat() : null;
         final StringBuilder errorDetailed = new StringBuilder(errorGeneral).append("\n\n")
-                .append("Prism Player ").append(BuildConfig.VERSION_NAME).append(" \u00b7 ")
+                .append("Marquee ").append(BuildConfig.VERSION_NAME).append(" \u00b7 ")
                 .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" \u00b7 Android ")
                 .append(Build.VERSION.RELEASE).append('\n')
                 .append(mPrefs.mediaUri != null ? mPrefs.mediaUri.getScheme() : "-")
@@ -5913,7 +5915,7 @@ public class PlayerActivity extends Activity {
                         final android.content.ClipboardManager clipboard =
                                 (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (clipboard != null) {
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Prism Player", textSecondary));
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Marquee", textSecondary));
                         }
                     });
                     builder.setNegativeButton(R.string.error_share, (dialogInterface, i) -> {
@@ -7853,6 +7855,54 @@ public class PlayerActivity extends Activity {
         } else {
             AppResume.put(this, key, positionMs);
         }
+    }
+
+    /** The video last marked watched in the tracker (it's asked again at every pause near the end). */
+    @Nullable
+    private String trackerMarked;
+
+    /**
+     * An episode or movie played to its end, or as far as its credits, is watched in the tracker too, when
+     * it's known which it is: from the ids the app sent, or its name looked up.
+     */
+    private void markIfWatched() {
+        if (player == null || !mPrefs.trackerMarks || Utils.isTvBox(this)) {
+            return;
+        }
+        final long duration = player.getDuration();
+        // (not trailers and clips)
+        if (duration == C.TIME_UNSET || duration < 5 * 60_000) {
+            return;
+        }
+        final long position = player.getCurrentPosition();
+        boolean watched = player.getPlaybackState() == Player.STATE_ENDED
+                || duration - position < Math.max(60_000L, duration / 20);
+        for (com.brouken.player.skip.SkipSegment segment : skipManager.getSegments()) {
+            watched |= isCredits(segment) && position >= segment.startMs() && segment.startMs() > duration * 3 / 4;
+        }
+        if (!watched) {
+            return;
+        }
+        final boolean sent = apiImdbId != null || apiTmdbId != null;
+        final String imdb = sent ? apiImdbId : titleImdbId;
+        final int tmdb = apiTmdbId == null ? -1 : wholeNumber(apiTmdbId);
+        final int season = apiSeason > 0 && apiEpisode > 0 ? apiSeason : titleSeason;
+        final int episode = apiSeason > 0 && apiEpisode > 0 ? apiEpisode : titleEpisode;
+        final boolean unnumbered = mediaTitle != null && mediaTitle.episode != null && (season < 1 || episode < 1);
+        if ((imdb == null && tmdb < 1) || unnumbered) {
+            return;
+        }
+        final String key = imdb + "|" + tmdb + "|" + season + "|" + episode;
+        if (key.equals(trackerMarked)) {
+            return;
+        }
+        trackerMarked = key;
+        final android.content.Context app = getApplicationContext();
+        com.brouken.player.tracker.Finished.mark(app, imdb, tmdb, mediaTitle != null ? mediaTitle.title : apiTitle, season, episode,
+                (int) (duration / 60_000), sent, name -> {
+            Toast.makeText(app, app.getString(R.string.tracker_finished, name), Toast.LENGTH_SHORT).show();
+            return kotlin.Unit.INSTANCE;
+        });
     }
 
     /** Two glass pills over the paused picture: Resume at 12:34, Start over. */

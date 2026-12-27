@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NCP launcher icon: a frosted glass play button in a glass orbit ring with an amber bead, over a
-     deep blue-teal backdrop. The glass pieces are shapes (sharp at any size), the backdrop with its soft
-     shadows and frosting a smooth picture. Themed icons use the line drawing. -->
+<!-- Marquee's launcher icon: a cinema ticket with a glass-cut prism for a play button on it, on sand (the app's
+     Sand colors). The whole picture is the background layer; themed icons use the line drawing. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_glass_background" />
-    <foreground android:drawable="@drawable/ic_launcher_glass_foreground" />
+    <background android:drawable="@drawable/ic_launcher_ticket" />
+    <foreground android:drawable="@android:color/transparent" />
     <monochrome android:drawable="@drawable/ic_launcher_foreground" />
 </adaptive-icon>
