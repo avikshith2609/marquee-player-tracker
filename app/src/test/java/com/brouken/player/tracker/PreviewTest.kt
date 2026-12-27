@@ -87,7 +87,7 @@ class PreviewTest {
         WatchHistory.saveStill(context, "k", still)
         Thread.sleep(500)
 
-        for ((screen, look) in listOf("w1056dp-h1691dp-xlarge-port-night-hdpi" to Look.SAND, "w1056dp-h1691dp-xlarge-port-night-hdpi" to Look.DEFAULT, "w1691dp-h1056dp-xlarge-land-night-hdpi" to Look.SAND, "w384dp-h832dp-port-night-xhdpi" to Look.SAND)) {
+        for ((screen, look) in listOf("w1056dp-h1691dp-xlarge-port-night-hdpi" to Look.SAND)) {
             Look.set(context, look)
             RuntimeEnvironment.setQualifiers(screen)
             val tag = "${if ("w384" in screen) "phone" else if ("land" in screen) "land" else "port"}-$look"
@@ -95,9 +95,21 @@ class PreviewTest {
             val c = Robolectric.buildActivity(TrackerActivity::class.java).setup()
             val a = c.get()
             settle(a, 40)
+            shot("$tag-before", a)
+            GlassPanel.oldWay = true
             pull(a)
-            settle(a, 30)
-            shot("$tag-shows", a)
+            settle(a, 10)
+            shot("$tag-old", a)
+            c.pause().stop().destroy()
+            GlassPanel.oldWay = false
+            val c2 = Robolectric.buildActivity(TrackerActivity::class.java).setup()
+            val a2 = c2.get()
+            settle(a2, 40)
+            pull(a2)
+            settle(a2, 10)
+            shot("$tag-new", a2)
+            c2.pause().stop().destroy()
+            continue
             scroll(a, 500)
             settle(a, 20)
             shot("$tag-shows-scrolled", a)
@@ -154,16 +166,24 @@ class PreviewTest {
         val list = all(a).first { it is androidx.recyclerview.widget.RecyclerView }
         var t = android.os.SystemClock.uptimeMillis()
         val down = t
+        val glow = { androidx.recyclerview.widget.RecyclerView::class.java.getDeclaredField("mTopGlow").apply { isAccessible = true }.get(list) as? android.widget.EdgeEffect }
         fun send(action: Int, y: Float) {
             val e = android.view.MotionEvent.obtain(down, t, action, 300f, y, 0)
             list.dispatchTouchEvent(e); e.recycle(); t += 16
-            v(a).viewTreeObserver.dispatchOnPreDraw()
-            v(a).draw(android.graphics.Canvas(Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)))
         }
-        send(0, 500f); for (i in 1..12) { send(2, 500f + i * 40); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16)) }
+        send(0, 500f)
+        for (i in 1..12) {
+            send(2, 500f + i * 40)
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            v(a).viewTreeObserver.dispatchOnPreDraw()
+        }
+        println("SHOTBEGIN pull pulled=${glow()?.let { androidx.core.widget.EdgeEffectCompat.getDistance(it) }} old=${GlassPanel.oldWay}")
         send(1, 980f)
-        val glow = androidx.recyclerview.widget.RecyclerView::class.java.getDeclaredField("mTopGlow").apply { isAccessible = true }.get(list) as? android.widget.EdgeEffect
-        println("SHOTBEGIN pull glow=${glow != null} distance=${if (glow != null) androidx.core.widget.EdgeEffectCompat.getDistance(glow) else 0f} ")
+        repeat(90) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
+            v(a).viewTreeObserver.dispatchOnPreDraw()
+        }
+        println("SHOTBEGIN pull after=${glow()?.let { androidx.core.widget.EdgeEffectCompat.getDistance(it) }} finished=${glow()?.isFinished}")
     }
 
     private fun v(a: Activity) = a.window.decorView
