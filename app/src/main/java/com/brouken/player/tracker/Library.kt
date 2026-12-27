@@ -9,7 +9,7 @@ import java.util.concurrent.Executors
 object Library {
 
     /** For the databases (slow), apart from the library's own thread. */
-    val net = Executors.newFixedThreadPool(3)
+    val net = Executors.newFixedThreadPool(6)
 
     /**
      * Puts a title (from a search, or the library) on [list]: first with what's known, then with its details

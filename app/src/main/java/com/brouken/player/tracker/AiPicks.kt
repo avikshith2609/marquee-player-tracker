@@ -25,9 +25,11 @@ object AiPicks {
 
     const val KEY = "geminiKey"
 
-    /** Always Google's current Flash model (it has a free tier), so it doesn't stop as they're retired. */
-    private const val MODEL = "gemini-flash-latest"
-    private const val URL = "https://generativelanguage.googleapis.com/v1beta/models/$MODEL:generateContent"
+    /**
+     * Always Google's current Flash model (it has a free tier), so it doesn't stop as they're retired; and the
+     * small one, whose free tier allows many more a day, for when the first's is used up.
+     */
+    private val MODELS = listOf("gemini-flash-latest", "gemini-flash-lite-latest")
 
     fun key(context: Context): String =
         PreferenceManager.getDefaultSharedPreferences(context).getString(KEY, "")?.trim().orEmpty()
@@ -44,15 +46,15 @@ object AiPicks {
         val prompt = prompt(snapshot, wish, System.currentTimeMillis())
         val key = key(context)
         val answer = try {
-            request(key, prompt, true)
-        } catch (e: Refused) {
-            // (the form of the answer isn't something every version takes: it's asked for in words too)
-            if (e.code != 400 || e.aboutKey) throw Failed(context.getString(R.string.tracker_ai_failed, e.message))
             try {
-                request(key, prompt, false)
-            } catch (again: Refused) {
-                throw Failed(context.getString(R.string.tracker_ai_failed, again.message))
+                request(MODELS[0], key, prompt)
+            } catch (e: Refused) {
+                // (its limit reached, or too busy just now)
+                if (e.code != 429 && e.code != 503) throw e
+                request(MODELS[1], key, prompt)
             }
+        } catch (e: Refused) {
+            throw Failed(if (e.code == 429) context.getString(R.string.tracker_ai_limit) else context.getString(R.string.tracker_ai_failed, e.message))
         } catch (_: IOException) {
             throw Failed(context.getString(R.string.tracker_ai_offline))
         }
@@ -112,7 +114,15 @@ object AiPicks {
         val aboutKey get() = message.orEmpty().contains("API key", true)
     }
 
-    private fun request(key: String, prompt: String, formed: Boolean): String {
+    private fun request(model: String, key: String, prompt: String): String = try {
+        request(model, key, prompt, true)
+    } catch (e: Refused) {
+        // (the form of the answer isn't something every version takes: it's asked for in words too)
+        if (e.code != 400 || e.aboutKey) throw e
+        request(model, key, prompt, false)
+    }
+
+    private fun request(model: String, key: String, prompt: String, formed: Boolean): String {
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user")
             .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
         if (formed) {
@@ -124,10 +134,12 @@ object AiPicks {
             val schema = JSONObject().put("type", "object").put("properties", JSONObject().put("picks", JSONObject().put("type", "array").put("items", pick)))
                 .put("required", JSONArray(listOf("picks")))
             body.put("generationConfig", JSONObject().put("responseFormat", JSONObject().put("text",
-                JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", schema))))
+                JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", schema)))
+                // (it needn't think long about this: quicker)
+                .put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
         }
         // (the key goes in a header, never in the address)
-        val request = Request.Builder().url(URL).header("x-goog-api-key", key)
+        val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").header("x-goog-api-key", key)
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(request).execute().use { response ->
             val answer = response.body.string()

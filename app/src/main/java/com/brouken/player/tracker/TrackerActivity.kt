@@ -233,7 +233,11 @@ class TrackerActivity : Activity() {
             return
         }
         // (keys may have been added in the settings)
-        if (tab == TAB_SEARCH) loadSuggestions(false)
+        if (tab == TAB_SEARCH) {
+            sticky.findViewWithTag<EditText>("field")?.hint = hint()
+            loadSuggestions(false)
+            rebuild()
+        }
         refreshFromDatabases(false)
         // A newer release, at most every 12 hours
         Updater.checkNow(this)
@@ -322,7 +326,13 @@ class TrackerActivity : Activity() {
     private fun pageWidth() = list.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
 
     /** Room for the title, the tabs and the menu in one row. */
-    private fun roomy() = pageWidth() >= ui.dp(840)
+    private fun roomy() = pageWidth() >= ui.dp(900)
+
+    /** How wide the tabs are: beside the title where there's room, across the page where there isn't. */
+    private fun tabsWidth(): Int {
+        val free = pageWidth() - 2 * margin() - insetLeft - insetRight
+        return if (roomy()) minOf(ui.dp(620), free - ui.dp(44 + 10) - ui.dp(310)) else free
+    }
 
     private fun layoutChrome() {
         val width = pageWidth()
@@ -336,11 +346,11 @@ class TrackerActivity : Activity() {
             topMargin = inBar
             marginEnd = side + insetRight - ui.dp(4)
         }
-        // The tabs between the title and the menu where there's room, across the page where there isn't
-        val most = if (roomy()) minOf(ui.dp(640), width - 2 * (side + ui.dp(130)) - insetLeft - insetRight) else width - 2 * side - insetLeft - insetRight
         sticky.layoutParams = (sticky.layoutParams as FrameLayout.LayoutParams).apply {
-            this.width = most
+            this.width = tabsWidth()
             height = stickyHeight
+            gravity = Gravity.TOP or if (roomy()) Gravity.END else Gravity.CENTER_HORIZONTAL
+            marginEnd = if (roomy()) side + insetRight - ui.dp(4) + ui.dp(44 + 10) else 0
         }
         topFade.layoutParams = (topFade.layoutParams as FrameLayout.LayoutParams).apply { height = stuckAt() + stickyHeight + ui.dp(22) }
         nav.place(width, insetLeft, insetRight, insetBottom)
@@ -370,7 +380,8 @@ class TrackerActivity : Activity() {
         airCols = fit(330, 1)
         posterHeight = Math.round((usable - (posterCols - 1) * gap) / posterCols * 1.5f)
         tileWidth = (usable - (tileCols - 1) * gap) / tileCols
-        tileHeight = tileWidth * 3 / 4
+        // (the whole picture, and what it is under it)
+        tileHeight = tileWidth * 9 / 16 + ui.dp(3 + CAPTION)
         fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
         fun lcm(a: Int, b: Int) = a / gcd(a, b) * b
         val spans = lcm(lcm(posterCols, tileCols), airCols)
@@ -384,7 +395,7 @@ class TrackerActivity : Activity() {
     private fun placeChrome() {
         val stickyIndex = adapter.rows.indexOfFirst { it is StickyRow }
         val holder = if (stickyIndex >= 0) list.findViewHolderForAdapterPosition(stickyIndex) else null
-        sticky.translationY = maxOf(stuckAt(), holder?.itemView?.top ?: 0).toFloat()
+        sticky.translationY = (if (roomy()) stuckAt() else maxOf(stuckAt(), holder?.itemView?.top ?: 0)).toFloat()
         val header = list.findViewHolderForAdapterPosition(0)?.itemView
         val scrolled = if (header != null) (insetTop - header.top).toFloat() else Float.MAX_VALUE
         header?.alpha = (1f - scrolled / ui.dp(44)).coerceIn(0f, 1f)
@@ -469,6 +480,8 @@ class TrackerActivity : Activity() {
         toTop()
     }
 
+    private fun hint() = getString(if (AiPicks.key(this).isEmpty()) R.string.tracker_search_hint else R.string.tracker_search_hint_ai)
+
     private fun searchField(): View {
         val field = LinearLayout(this)
         field.orientation = LinearLayout.HORIZONTAL
@@ -477,7 +490,8 @@ class TrackerActivity : Activity() {
         field.addView(ui.icon(R.drawable.tracker_search, ui.onGlass, 22), LinearLayout.LayoutParams(ui.dp(22), ui.dp(22)))
         val edit = EditText(this)
         edit.background = null
-        edit.hint = getString(if (AiPicks.key(this).isEmpty()) R.string.tracker_search_hint else R.string.tracker_search_hint_ai)
+        edit.tag = "field"
+        edit.hint = hint()
         edit.setHintTextColor(ui.onGlass)
         edit.setTextColor(ui.text)
         edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
@@ -705,7 +719,8 @@ class TrackerActivity : Activity() {
         val rows = ArrayList<Row>()
         val s = snapshot
         rows += HeaderRow(title(), subtitle(s))
-        rows += StickyRow(stickyHeight)
+        // (beside the title the tabs take no room of their own: only the search's second row does)
+        rows += StickyRow(if (roomy()) stickyHeight - ui.dp(8 + 46 + 8) else stickyHeight)
         when (tab) {
             TAB_SHOWS -> if (s == null) rows += LoadingRow() else showRows(s, rows)
             TAB_MOVIES -> if (s == null) rows += LoadingRow() else movieRows(s, rows)
@@ -884,8 +899,7 @@ class TrackerActivity : Activity() {
         val now = Calendar.getInstance()
         if (now.get(Calendar.YEAR) == month.get(Calendar.YEAR) && now.get(Calendar.MONTH) == month.get(Calendar.MONTH)) {
             val today = now.get(Calendar.DAY_OF_MONTH)
-            section(getString(R.string.tracker_today), all.filter { it.day == today })
-            section(getString(R.string.tracker_later_month), all.filter { it.day > today })
+            section(getString(R.string.tracker_today_later), all.filter { it.day >= today })
             section(getString(R.string.tracker_earlier_month), all.filter { it.day < today }.sortedByDescending { it.day })
         } else {
             section(Dates.month(month), all)
@@ -1320,6 +1334,7 @@ class TrackerActivity : Activity() {
         box.layoutParams = lp(ui.dp(HEADER))
         return Holder(box) { row ->
             row as HeaderRow
+            box.setPadding(ui.dp(4), 0, if (roomy()) ui.dp(44 + 10 + 16) + tabsWidth() else ui.dp(56), ui.dp(8))
             title.text = row.title
             sub.text = row.subtitle
         }
@@ -1365,54 +1380,50 @@ class TrackerActivity : Activity() {
         }
     }
 
-    /** A show being watched: a picture of its next episode, and on frosted glass over it which one, and its tick. */
+    /** A show being watched: a picture of its next episode, how far it is, and under it which one, and its tick. */
     private fun tile(): Holder {
-        val frame = AspectFrame(this, 4f / 3f)
-        ui.pressable(frame, ui.surface(20f), 20f)
-        GlassDrawable.makePressable(frame)
-        ui.clip(frame, 20f)
+        val card = LinearLayout(this)
+        card.orientation = LinearLayout.VERTICAL
+        ui.pressable(card, ui.surface(20f), 20f)
+        GlassDrawable.makePressable(card)
+        ui.clip(card, 20f)
+        val frame = FrameLayout(this)
         val image = ImageView(this)
         image.scaleType = ImageView.ScaleType.CENTER_CROP
+        image.setBackgroundColor(ui.raised)
         frame.addView(image, FrameLayout.LayoutParams(-1, -1))
         val badge = ui.badge("", 0xFFF4F4F4.toInt(), 0x99101012.toInt())
         frame.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(ui.dp(8), ui.dp(8), ui.dp(8), 0) })
         val fresh = ui.badge(getString(R.string.tracker_new), ui.onAccent, ui.accent)
         frame.addView(fresh, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(ui.dp(8), ui.dp(8), 0, 0) })
+        card.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+        val bar = ui.progress(0f)
+        card.addView(bar, LinearLayout.LayoutParams(-1, ui.dp(3)))
         val caption = LinearLayout(this)
-        caption.orientation = LinearLayout.VERTICAL
-        val frost = Frost(ui, 15f)
-        caption.background = frost
-        val line = LinearLayout(this)
-        line.orientation = LinearLayout.HORIZONTAL
-        line.gravity = Gravity.CENTER_VERTICAL
-        line.setPadding(ui.dp(11), ui.dp(6), ui.dp(5), ui.dp(4))
+        caption.orientation = LinearLayout.HORIZONTAL
+        caption.gravity = Gravity.CENTER_VERTICAL
+        caption.setPadding(ui.dp(13), 0, ui.dp(9), 0)
         val texts = LinearLayout(this)
         texts.orientation = LinearLayout.VERTICAL
-        val name = ui.text(14f, Color.WHITE, ui.semibold)
-        val episode = ui.text(12f, 0xD9FFFFFF.toInt(), ui.regular)
+        val name = ui.text(14f, ui.text, ui.semibold)
+        val episode = ui.text(12f, ui.secondary, ui.regular)
         texts.addView(name)
         texts.addView(episode, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ui.dp(3) })
-        line.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+        caption.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
         val check = ui.checkCircle(false, 36)
         check.contentDescription = getString(R.string.tracker_mark_watched)
-        check.imageTintList = ColorStateList.valueOf(Color.WHITE)
-        check.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x4DFFFFFF), ui.surface(18f, 0x33FFFFFF), null)
-        line.addView(check, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { marginStart = ui.dp(6) })
-        caption.addView(line, LinearLayout.LayoutParams(-1, -2))
-        val bar = ui.progress(0f, true)
-        caption.addView(bar, LinearLayout.LayoutParams(-1, ui.dp(3)).apply { setMargins(ui.dp(11), ui.dp(1), ui.dp(11), ui.dp(8)) })
-        frame.addView(caption, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(ui.dp(6), 0, ui.dp(6), ui.dp(6)) })
-        caption.addOnLayoutChangeListener { v, l, t, _, _, _, _, _, _ -> frost.at(l, t); v.invalidate() }
-        frame.layoutParams = lp()
-        return Holder(frame) { row ->
+        check.imageTintList = ColorStateList.valueOf(ui.text)
+        check.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(ui.ripple), ui.surface(18f, ui.raised), null)
+        caption.addView(check, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)).apply { marginStart = ui.dp(6) })
+        card.addView(caption, LinearLayout.LayoutParams(-1, ui.dp(CAPTION)))
+        card.layoutParams = lp()
+        return Holder(card) { row ->
             row as TileRow
             val s = row.show
             val t = s.entry.title
             val next = s.next
-            frame.fixedHeight = tileHeight
-            Posters.load(image, next?.still ?: TrackerOnline.backdrop(t) ?: t.poster, "w780", minOf(780, tileWidth), Color.TRANSPARENT) {
-                frost.picture(it, tileWidth, tileHeight)
-            }
+            if (card.layoutParams.height != tileHeight) card.layoutParams = card.layoutParams.apply { height = tileHeight }
+            Posters.load(image, next?.still ?: TrackerOnline.backdrop(t) ?: t.poster, "w780", minOf(780, tileWidth), ui.raised)
             name.text = t.title
             episode.text = if (next != null) episodeLine(next) else ""
             val left = getString(R.string.tracker_left_short, s.left)
@@ -1421,8 +1432,8 @@ class TrackerActivity : Activity() {
             fresh.visibility = if (next?.airDate?.let { Dates.daysFromToday(it) }?.let { it in -7..0 } == true) View.VISIBLE else View.GONE
             bar.value = if (s.aired > 0) s.watched / s.aired.toFloat() else 0f
             check.setOnClickListener { markNext(s) }
-            frame.setOnClickListener { open(t.id, null) }
-            frame.setOnLongClickListener {
+            card.setOnClickListener { open(t.id, null) }
+            card.setOnLongClickListener {
                 quickMenu(it, t, t.id, false)
                 true
             }
@@ -1694,5 +1705,6 @@ class TrackerActivity : Activity() {
         private const val HEADER = 78
         private const val BAR = 64
         private const val GAP = 12
+        private const val CAPTION = 54
     }
 }

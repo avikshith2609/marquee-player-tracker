@@ -657,7 +657,7 @@ class TitleActivity : Activity() {
         val height = ui.dp(if (wide()) 186 else 146)
         val row = sideways(trailersBox, getString(if ((x?.videos?.size ?: 0) > 1) R.string.tracker_trailers else R.string.tracker_trailer))
         for ((i, v) in x?.videos.orEmpty().withIndex()) {
-            row.addView(videoCard(v), LinearLayout.LayoutParams(height * 16 / 9, height).apply { if (i > 0) marginStart = ui.dp(12) })
+            row.addView(videoCard(v), LinearLayout.LayoutParams(height * 16 / 9, -2).apply { if (i > 0) marginStart = ui.dp(12) })
         }
         if (x == null || x.videos.isEmpty()) {
             // None known: YouTube has most
@@ -686,13 +686,6 @@ class TitleActivity : Activity() {
         val image = ImageView(this)
         image.scaleType = ImageView.ScaleType.CENTER_CROP
         card.addView(image, FrameLayout.LayoutParams(-1, -1))
-        val frost = Frost(ui, 14f)
-        val caption = ui.text(12.5f, Color.WHITE, ui.medium)
-        caption.text = v.name
-        caption.setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
-        caption.background = frost
-        caption.addOnLayoutChangeListener { view, l, top, _, _, _, _, _, _ -> frost.at(l, top); view.invalidate() }
-        card.addView(caption, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(ui.dp(7), 0, ui.dp(7), ui.dp(7)) })
         val play = ImageView(this)
         play.setImageResource(R.drawable.tracker_play)
         play.imageTintList = ColorStateList.valueOf(Color.WHITE)
@@ -700,9 +693,8 @@ class TitleActivity : Activity() {
         val round = Frost(ui, 27f)
         play.background = round
         play.addOnLayoutChangeListener { view, l, top, _, _, _, _, _, _ -> round.at(l, top); view.invalidate() }
-        card.addView(play, FrameLayout.LayoutParams(ui.dp(54), ui.dp(54), Gravity.CENTER).apply { bottomMargin = ui.dp(12) })
+        card.addView(play, FrameLayout.LayoutParams(ui.dp(54), ui.dp(54), Gravity.CENTER))
         Posters.load(image, "https://i.ytimg.com/vi/${v.key}/hqdefault.jpg", "", height * 16 / 9, Color.TRANSPARENT) {
-            frost.picture(it, height * 16 / 9, height)
             round.picture(it, height * 16 / 9, height)
         }
         card.contentDescription = v.name
@@ -710,7 +702,14 @@ class TitleActivity : Activity() {
             trailer?.close()
             trailer = TrailerPanel(this, ui, root, scroll, backs, v) { trailer = null }
         }
-        return card
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.clipChildren = false
+        box.addView(card, LinearLayout.LayoutParams(-1, height))
+        val label = ui.text(13.5f, ui.text, ui.medium)
+        label.text = v.name
+        box.addView(label, LinearLayout.LayoutParams(-1, -2).apply { setMargins(ui.dp(4), ui.dp(9), ui.dp(4), 0) })
+        return box
     }
 
     private fun personCard(p: TrackerOnline.Person): View {

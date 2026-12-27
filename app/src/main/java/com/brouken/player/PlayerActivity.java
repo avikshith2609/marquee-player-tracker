@@ -1553,6 +1553,10 @@ public class PlayerActivity extends Activity {
     }
 
     private void keySeek(KeyEvent event, long seekTo, SeekParameters parameters) {
+        // (a video that can't be sought in would start over)
+        if (!player.isCurrentMediaItemSeekable()) {
+            return;
+        }
         keySeekHeldTarget = seekTo;
         final long now = android.os.SystemClock.uptimeMillis();
         if (event.getRepeatCount() == 0 || now - lastKeySeek >= 250) {
@@ -1939,7 +1943,9 @@ public class PlayerActivity extends Activity {
         // (with no conversion the wrapper only looks for HDR10+ metadata, for the media info panel)
         // (it also measures the bitrates shown in the media info panel)
         // (always: it also reads which audio tracks carry Dolby Atmos, for the Audio panel)
-        final ExtractorsFactory baseExtractorsFactory = new DoviConvertingExtractorsFactory(defaultExtractorsFactory, doviMode);
+        // (innermost: Matroska videos without an index can be sought in too, see UnindexedMatroska)
+        final ExtractorsFactory baseExtractorsFactory = new DoviConvertingExtractorsFactory(
+                new com.brouken.player.mkv.UnindexedMatroskaFactory(defaultExtractorsFactory), doviMode);
         // Subtitle AutoSync (from Nuvio) also uses the video's built-in subtitles seen while playing
         final ExtractorsFactory extractorsFactory = autoSyncMediaPossible()
                 ? com.brouken.player.autosync.SubtitleAutoSync.observeEmbeddedSubtitles(baseExtractorsFactory,
@@ -9851,6 +9857,11 @@ public class PlayerActivity extends Activity {
 
     private void updateSkipButton() {
         if (player == null || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode())) {
+            hideSkipButton();
+            return;
+        }
+        // A video that can't be sought in would start over instead of skipping
+        if (player.getPlaybackState() == Player.STATE_READY && !player.isCurrentMediaItemSeekable()) {
             hideSkipButton();
             return;
         }
