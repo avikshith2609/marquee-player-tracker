@@ -171,9 +171,17 @@ class PreviewTest {
             val e = android.view.MotionEvent.obtain(down, t, action, 300f, y, 0)
             list.dispatchTouchEvent(e); e.recycle(); t += 16
         }
+        println("SHOTBEGIN pull enabled=${android.animation.ValueAnimator.areAnimatorsEnabled()} over=${list.overScrollMode} can=${list.canScrollVertically(-1)}")
+        try {
+            android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).apply { isAccessible = true }.invoke(null, 1f)
+        } catch (e: Throwable) { println("SHOTBEGIN pull scale $e") }
+        val lone = android.widget.EdgeEffect(a)
+        lone.onPull(0.4f, 0.5f)
+        println("SHOTBEGIN pull enabled=${android.animation.ValueAnimator.areAnimatorsEnabled()} lone=${lone.distance} finished=${lone.isFinished}")
         send(0, 500f)
         for (i in 1..12) {
             send(2, 500f + i * 40)
+            if (i % 4 == 0) println("SHOTBEGIN pull step$i d=${glow()?.distance} state=${(list as androidx.recyclerview.widget.RecyclerView).scrollState}")
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
             v(a).viewTreeObserver.dispatchOnPreDraw()
         }
