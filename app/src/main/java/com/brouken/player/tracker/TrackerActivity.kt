@@ -66,6 +66,8 @@ class TrackerActivity : Activity() {
 
     private var tab = TAB_SHOWS
     private var showSegment = 0
+    /** The stopped shows, folded away at the end of the completed ones until asked for. */
+    private var stoppedOpen = false
     private var movieSegment = 0
     private var searchKind = 0
     private var query = ""
@@ -130,7 +132,8 @@ class TrackerActivity : Activity() {
         TitleLookup.init(this)
         if (savedInstanceState != null) {
             tab = savedInstanceState.getInt("tab", tab)
-            showSegment = savedInstanceState.getInt("shows", 0)
+            showSegment = savedInstanceState.getInt("shows", 0).coerceIn(0, 3)
+            stoppedOpen = savedInstanceState.getBoolean("stopped")
             movieSegment = savedInstanceState.getInt("movies", 0)
             searchKind = savedInstanceState.getInt("kind", 0)
             query = savedInstanceState.getString("query", "") ?: ""
@@ -258,6 +261,7 @@ class TrackerActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt("tab", tab)
         outState.putInt("shows", showSegment)
+        outState.putBoolean("stopped", stoppedOpen)
         outState.putInt("movies", movieSegment)
         outState.putInt("kind", searchKind)
         outState.putString("query", query)
@@ -423,8 +427,8 @@ class TrackerActivity : Activity() {
         stickyHeight = ui.dp(8 + 46 + 8)
         when (tab) {
             TAB_SHOWS -> bar(Segments(ui, listOf(getString(R.string.tracker_watching), getString(R.string.tracker_upcoming),
-                getString(R.string.tracker_watchlist), getString(R.string.tracker_completed), getString(R.string.tracker_stopped)),
-                showSegment) { showSegment = it; toTop() }, 8, 46)
+                getString(R.string.tracker_watchlist), getString(R.string.tracker_completed)),
+                showSegment) { showSegment = it; stoppedOpen = false; toTop() }, 8, 46)
             TAB_MOVIES -> bar(Segments(ui, listOf(getString(R.string.tracker_watchlist), getString(R.string.tracker_upcoming),
                 getString(R.string.tracker_watched)), movieSegment) { movieSegment = it; toTop() }, 8, 46)
             TAB_CALENDAR -> bar(monthBar(), 8, 46)
@@ -796,18 +800,33 @@ class TrackerActivity : Activity() {
                 }
             }
             2 -> posterGrid(rows, s.shows(State.WATCHLIST), R.string.tracker_empty_watchlist) { it.entry.title.year }
-            3 -> posterGrid(rows, s.shows(State.COMPLETED), R.string.tracker_empty_completed) {
-                resources.getQuantityString(R.plurals.tracker_episodes, it.watched, it.watched)
-            }
             else -> {
+                posterGrid(rows, s.shows(State.COMPLETED), R.string.tracker_empty_completed) {
+                    resources.getQuantityString(R.plurals.tracker_episodes, it.watched, it.watched)
+                }
                 val stopped = s.shows.filter { it.state == State.DROPPED || it.state == State.HOLD }.sortedByDescending { it.lastWatchedAt }
-                if (stopped.isEmpty()) rows += EmptyRow(getString(R.string.tracker_empty_stopped))
-                stopped.forEach {
+                if (stopped.isNotEmpty()) rows += FoldRow(getString(R.string.tracker_stopped), stopped.size.toString(), stoppedOpen) { unfoldStopped(!stoppedOpen) }
+                if (stoppedOpen) stopped.forEach {
                     rows += PosterRow(it.entry.title, getString(R.string.tracker_watched_of, it.watched, it.aired),
                         if (it.state == State.HOLD) getString(R.string.tracker_on_hold) else null, it.entry.title.id)
                 }
             }
         }
+    }
+
+    /** Opens or closes the stopped shows; opened, they come up into view (they're at the end of the page). */
+    private fun unfoldStopped(open: Boolean) {
+        stoppedOpen = open
+        if (open) list.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                list.removeOnLayoutChangeListener(this)
+                list.post {
+                    val row = list.findViewHolderForAdapterPosition(adapter.rows.indexOfFirst { it is FoldRow })?.itemView ?: return@post
+                    list.smoothScrollBy(0, row.top - stuckAt() - stickyHeight - ui.dp(GAP), Ui.EASE, 420)
+                }
+            }
+        })
+        rebuild()
     }
 
     private fun posterGrid(rows: MutableList<Row>, shows: List<ShowSummary>, empty: Int, line: (ShowSummary) -> String?) {
@@ -1237,6 +1256,11 @@ class TrackerActivity : Activity() {
         override fun same(other: Row) = other is SectionRow && other.title == title && other.count == count && other.action == action
     }
 
+    /** Something folded away, with how much of it there is: a tap opens or closes it. */
+    private class FoldRow(val title: String, val count: String, val open: Boolean, val onToggle: () -> Unit) : Row("fold:$title", 12) {
+        override fun same(other: Row) = other is FoldRow && other.title == title && other.count == count && other.open == open
+    }
+
     private class TileRow(val show: ShowSummary, val stale: Boolean) : Row("show:${show.entry.title.id}", 3, Span.TILE) {
         override fun same(other: Row) = other is TileRow && other.show == show && other.stale == stale
     }
@@ -1319,6 +1343,7 @@ class TrackerActivity : Activity() {
             8 -> note()
             9 -> loading()
             10 -> pick()
+            12 -> fold()
             else -> ask()
         }
 
@@ -1383,6 +1408,38 @@ class TrackerActivity : Activity() {
             action.visibility = if (row.action != null) View.VISIBLE else View.GONE
             action.text = row.action
             action.setOnClickListener { row.onAction?.invoke() }
+        }
+    }
+
+    private fun fold(): Holder {
+        val box = FrameLayout(this)
+        box.clipChildren = false
+        box.setPadding(0, ui.dp(10), 0, 0)
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER_VERTICAL
+        row.setPadding(ui.dp(18), 0, ui.dp(14), 0)
+        ui.pressable(row, ui.surface(20f), 20f)
+        GlassDrawable.makePressable(row)
+        val title = ui.text(16f, ui.text, ui.semibold)
+        row.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+        val arrow = ui.icon(R.drawable.tracker_chevron_right, ui.secondary, 24)
+        row.addView(arrow, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)))
+        box.addView(row, FrameLayout.LayoutParams(-1, ui.dp(56)))
+        box.layoutParams = lp()
+        var shown: Boolean? = null
+        return Holder(box) { r ->
+            r as FoldRow
+            title.text = android.text.SpannableStringBuilder(r.title).append("  ")
+                .append(r.count, android.text.style.ForegroundColorSpan(ui.secondary), 0)
+            // (down when there's more to open, up when it's open)
+            val turn = if (r.open) -90f else 90f
+            if (shown != null && shown != r.open) arrow.animate().rotation(turn).setDuration(240).setInterpolator(Ui.EASE).start()
+            else arrow.rotation = turn
+            shown = r.open
+            androidx.core.view.ViewCompat.setStateDescription(row, getString(if (r.open) R.string.tracker_opened else R.string.tracker_folded))
+            row.contentDescription = "${r.title}, ${r.count}"
+            row.setOnClickListener { r.onToggle() }
         }
     }
 

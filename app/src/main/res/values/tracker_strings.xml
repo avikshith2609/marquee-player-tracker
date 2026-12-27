@@ -62,7 +62,9 @@
     <string name="tracker_empty_upcoming">No new episodes announced for your shows.</string>
     <string name="tracker_empty_watchlist">No shows on your watchlist. Add some from Search.</string>
     <string name="tracker_empty_completed">Shows you’ve finished will be here.</string>
-    <string name="tracker_empty_stopped">Shows you’ve stopped or put on hold will be here.</string>
+    <!-- (said by TalkBack of a section that opens and closes) -->
+    <string name="tracker_opened">Open</string>
+    <string name="tracker_folded">Closed</string>
     <string name="tracker_empty_movies">No movies on your watchlist. Add some from Search.</string>
     <string name="tracker_empty_upcoming_movies">Movies on your watchlist that aren’t out yet will be here.</string>
     <string name="tracker_empty_watched_movies">Movies you’ve watched will be here.</string>

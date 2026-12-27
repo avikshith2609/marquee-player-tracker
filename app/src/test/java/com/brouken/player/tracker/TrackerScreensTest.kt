@@ -125,7 +125,7 @@ class TrackerScreensTest {
         settle(activity)
         until { layout(activity); texts(activity).any { it.text.toString() == "Lately" } }
         dump("$name shows", activity)
-        for (tab in listOf("Upcoming", "Watchlist", "Completed", "Stopped")) {
+        for (tab in listOf("Upcoming", "Watchlist", "Completed")) {
             click(activity, tab)
             dump("$name shows/$tab", activity)
         }

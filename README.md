@@ -21,7 +21,7 @@
 ## The tracker
 Marquee opens on your library (on a TV, on its [files page](#files-and-network-folders)).
 
-- **Shows:** *Watching* has what you've watched lately, what's new this week and what you haven't watched in a while, each with its next episode and how much is left; tick it off right there. *Upcoming*, *Watchlist*, *Completed* and *Stopped* have the rest.
+- **Shows:** *Watching* has what you've watched lately, what's new this week and what you haven't watched in a while, each with its next episode and how much is left; tick it off right there. *Upcoming*, *Watchlist* and *Completed* have the rest, with the shows you stopped or put on hold folded away at the end of *Completed*.
 - **Movies:** *Watchlist*, *Upcoming* (not out yet) and *Watched*, with the day you watched each. A watched movie is never left on the watchlist.
 - **Calendar:** the month's episodes and movie releases from what you follow, with their posters on a tablet.
 - **Search:** movies, TV shows and anime, forgiving of slips ("fools night" finds *Fool Night*).
