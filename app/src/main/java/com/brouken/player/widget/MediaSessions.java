@@ -198,14 +198,14 @@ public final class MediaSessions {
 
         final String packageName = controller.getPackageName();
         final boolean ours = context.getPackageName().equals(packageName);
-        Bitmap art = art(context, metadata);
-        if (art == null && ours) {
-            // (our own session has no picture: the title's poster, or for a video that's no known title a
-            // recent frame of it)
-            art = TitlePoster.playing();
-            if (art == null) {
-                art = LiveFrame.get();
-            }
+        // (our own videos: the title's poster, whatever picture the file has in it; or for one that's no known
+        // title, a recent frame of it, but not in the moments its poster is being looked for)
+        Bitmap art = ours ? TitlePoster.playing() : null;
+        if (art == null) {
+            art = art(context, metadata);
+        }
+        if (art == null && ours && !TitlePoster.looking()) {
+            art = LiveFrame.get();
         }
         final boolean video = ours || isVideo(context, packageName, album, art);
         final boolean playing = state != null && (state.getState() == PlaybackState.STATE_PLAYING

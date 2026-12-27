@@ -226,7 +226,7 @@ public final class PrismWidgets {
                 entry = WatchHistory.latest(context);
                 if (entry != null) {
                     // (its poster; for a video that's no known title, the frame it was left on)
-                    still = TitlePoster.kept(context, entry.key);
+                    still = TitlePoster.kept(context, entry);
                     if (still == null) {
                         still = WatchHistory.still(context, entry);
                     }

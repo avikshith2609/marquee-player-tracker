@@ -2,10 +2,11 @@ package com.brouken.player.info
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -105,7 +106,7 @@ object TitleLookup {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val lookups = HashMap<String, CompletableDeferred<Meta?>>()
+    private val lookups = HashMap<String, Deferred<Meta?>>()
 
     @JvmStatic
     fun find(title: String, year: String?, series: Boolean, callback: MetaCallback): Handle {
@@ -180,36 +181,33 @@ object TitleLookup {
         return Handle { job.cancel() }
     }
 
-    /** One lookup per title, shared (the loading screen and the content warnings both ask). */
+    /** One lookup per title, shared (the loading screen, the content warnings and the widget all ask). On the main thread. */
     internal suspend fun findMeta(title: String, year: String?, series: Boolean): Meta? {
         val key = "${if (series) "series" else "movie"}|${normalize(title)}|${year ?: ""}"
-        val existing = lookups[key]
-        if (existing != null) {
-            return existing.await()
-        }
-        val deferred = CompletableDeferred<Meta?>()
-        lookups[key] = deferred
-        val meta = try {
-            withContext(Dispatchers.IO) {
-                (search(title, year, series)
-                    // "Wonder Woman 1984" sent without a release year reads as "Wonder Woman" (1984):
-                    // try the year as part of the name too
-                    ?: if (year != null && !series) search("$title $year", null, false) else null)
-                    ?.let { withOrigin(it, series) }
+        lookups[key]?.let { return it.await() }
+        // (in the lookups' own scope: whoever asked first can leave, and the others still get the answer)
+        val lookup = scope.async {
+            val meta = try {
+                withContext(Dispatchers.IO) {
+                    (search(title, year, series)
+                        // "Wonder Woman 1984" sent without a release year reads as "Wonder Woman" (1984):
+                        // try the year as part of the name too
+                        ?: if (year != null && !series) search("$title $year", null, false) else null)
+                        ?.let { withOrigin(it, series) }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
             }
-        } catch (cancel: CancellationException) {
-            lookups.remove(key)
-            deferred.complete(null)
-            throw cancel
-        } catch (_: Exception) {
-            null
+            if (meta == null) {
+                // (not kept: a network error now shouldn't hide the title for the rest of the session)
+                lookups.remove(key)
+            }
+            meta
         }
-        if (meta == null) {
-            // (not kept: a network error now shouldn't hide the title for the rest of the session)
-            lookups.remove(key)
-        }
-        deferred.complete(meta)
-        return meta
+        lookups[key] = lookup
+        return lookup.await()
     }
 
     /** Search results may leave out the genres and the country (for anime): from the title's own page. */

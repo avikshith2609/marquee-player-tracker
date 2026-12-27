@@ -10,103 +10,263 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.brouken.player.info.TitleLookup
+import com.brouken.player.tracker.Match
 import com.brouken.player.tracker.Title
 import com.brouken.player.tracker.TrackerOnline
 import com.brouken.player.tracker.TrackerStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
-import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /**
- * The wide poster of the movie or show playing (its artwork with its name on it), for the video widget: found once it's known which title it is, and
- * kept on the device for Continue watching. A video that's no known title has none (the widget shows its frame).
+ * The wide poster of the movie or show playing (its artwork with its name on it), for the video widget. The posters
+ * of the last titles are kept on the device: another episode, or going back to a show, needs no connection. One
+ * that couldn't be had (the connection is busy just as a video starts) is asked for again while the video plays,
+ * and for Continue watching. Only a video that's no known title has none (the widget shows its frame).
  */
 object TitlePoster {
 
     private const val STORE = "prism_watch_history"
+    /** Which title a name was found to be. */
+    private const val NAMES = "prism_poster_names"
     private const val WIDTH = 900
-    private val worker = Executors.newSingleThreadExecutor()
+    private const val KEPT = 16
+    /** This long the widget waits for the poster before it shows a frame of the video. */
+    private const val PATIENCE_MS = 8_000L
+    /** Continue watching without its poster: looked for again after this long, and so many times in all. */
+    private const val AGAIN_MS = 10 * 60_000L
+    private const val TIMES = 4
+
+    /** The waits before each try. */
+    internal var waits = longArrayOf(0, 4_000, 15_000, 60_000, 180_000)
+
+    /** How it's looked for (the tests have their own way). */
+    internal var finder: suspend (Context, Wanted) -> Found? = ::find
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val main = Handler(Looper.getMainLooper())
 
-    /** The video playing (its address), and its poster once found. */
-    @Volatile
-    private var video: String? = null
-
-    @Volatile
-    private var poster: Bitmap? = null
-
-    /** Another video (or the same one again): no poster yet. */
-    @JvmStatic
-    fun start(video: String) {
-        if (video != this.video) poster = null
-        this.video = video
+    /** What a video is: its address, its name (or none), and the ids sent with it. */
+    class Wanted(
+        val video: String,
+        val name: String,
+        val year: String?,
+        val series: Boolean,
+        val imdb: String? = null,
+        val tmdb: Int? = null,
+        /** Its name may be looked up online (one the library doesn't know). */
+        val online: Boolean = true,
+    ) {
+        val known get() = name.isNotBlank() || imdb != null || tmdb != null
+        internal val byName get() = (if (series) "tv|" else "movie|${year.orEmpty()}|") + TitleLookup.normalize(name)
+        internal fun same(o: Wanted) = video == o.video && byName == o.byName && imdb == o.imdb && tmdb == o.tmdb && online == o.online
     }
 
-    /** The poster of the video playing, if it's known. */
-    @JvmStatic
-    fun playing(): Bitmap? = poster?.takeIf { !it.isRecycled }
+    /** A title's poster, and the title's id. */
+    class Found(val id: String, val bitmap: Bitmap)
 
-    /** Looks for the poster of [video], the title with this IMDb or TMDB id; [found] is called, on the main thread, once there is one. */
+    @Volatile
+    private var wanted: Wanted? = null
+
+    @Volatile
+    private var poster: Found? = null
+
+    @Volatile
+    private var lookingUntil = 0L
+    private var looking: Job? = null
+
+    /** A video plays (or the same one again, or it's known better by now which it is): its poster is looked for. On the main thread. */
     @JvmStatic
-    fun find(context: Context, video: String, imdb: String?, tmdb: Int, series: Boolean, found: Runnable) {
-        if (imdb == null && tmdb < 1) return
+    fun start(context: Context, video: String, name: String?, year: String?, series: Boolean, imdb: String?, tmdb: Int, online: Boolean, found: Runnable) {
         val app = context.applicationContext
-        worker.execute {
-            val bitmap = try {
-                load(app, imdb, tmdb.takeIf { it > 0 }, series)
-            } catch (_: Exception) {
-                null
-            } catch (_: OutOfMemoryError) {
-                null
-            } ?: return@execute
-            main.post {
-                if (video != this.video) return@post
-                poster = bitmap
-                found.run()
+        val now = Wanted(video, name.orEmpty(), year, series, imdb, tmdb.takeIf { it > 0 }, online)
+        val before = wanted
+        if (before != null && before.same(now) && (poster != null || looking?.isActive == true)) return
+        // (the same video, known better: the poster it has stays until there's the right one)
+        if (before?.video != video) poster = null
+        wanted = now
+        looking?.cancel()
+        if (!now.known) {
+            lookingUntil = 0
+            return
+        }
+        store(app).edit().putBoolean("wideOnline", online).apply()
+        lookingUntil = SystemClock.elapsedRealtime() + PATIENCE_MS
+        main.postDelayed({ if (wanted === now && poster == null) PrismWidgets.refresh(app, PrismWidgets.VIDEO) }, PATIENCE_MS + 100)
+        looking = look(app, now, waits) { result ->
+            if (wanted === now) {
+                if (result != null) poster = result
+                lookingUntil = 0
+                if (result != null) found.run()
                 PrismWidgets.refresh(app, PrismWidgets.VIDEO)
             }
         }
     }
 
+    /** Tries until there's a poster. [told], on the main thread: after the first try, and once there is one. */
+    private fun look(app: Context, w: Wanted, waits: LongArray, told: (Found?) -> Unit): Job = scope.launch {
+        for ((i, wait) in waits.withIndex()) {
+            delay(wait)
+            val result = try {
+                finder(app, w)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (result != null || i == 0) withContext(Dispatchers.Main) { told(result) }
+            if (result != null) return@launch
+        }
+    }
+
+    /** The poster of the video playing, if it's there. */
+    @JvmStatic
+    fun playing(): Bitmap? = poster?.bitmap?.takeIf { !it.isRecycled }
+
+    /** It's being looked for, for the first moments: no frame of the video meanwhile. */
+    @JvmStatic
+    fun looking(): Boolean = poster == null && SystemClock.elapsedRealtime() < lookingUntil
+
     /** The poster playing is also the one of what's kept as [key] in the watch history. */
     @JvmStatic
     fun keep(context: Context, key: String?) {
-        if (key != null && playing() != null) store(context).edit().putString("wideKey", key).apply()
+        val id = poster?.id ?: return
+        if (key != null) store(context).edit().putString("wideKey", key).putString("wideId", id).apply()
     }
 
-    /** The poster kept for [key], or null (none, or one of another title). Reads a file. */
+    /**
+     * The poster of what was watched last: the one kept with it, or else the one its name is known by. With none,
+     * it's looked for, and the widget drawn again once it's there. Reads files.
+     */
     @JvmStatic
-    fun kept(context: Context, key: String): Bitmap? {
-        if (store(context).getString("wideKey", null) != key) return null
+    fun kept(context: Context, entry: WatchHistory.Entry): Bitmap? {
+        val app = context.applicationContext
+        val store = store(app)
+        if (store.getString("wideKey", null) == entry.key) store.getString("wideId", null)?.let { cached(app, it) }?.let { return it }
+        val series = EPISODE.matches(entry.detail)
+        val w = Wanted(entry.key, entry.title, entry.detail.takeIf { YEAR.matches(it) }, series, online = store.getBoolean("wideOnline", true))
+        names(app).getString(w.byName, null)?.let { cached(app, it) }?.let { return it }
+        // (a file of one's own named like a movie is one as well; its frame is shown until that's known)
+        main.post { seek(app, entry.key, w) }
+        return null
+    }
+
+    private var soughtAt = -AGAIN_MS
+
+    private fun seek(app: Context, key: String, w: Wanted) {
+        val store = store(app)
+        val now = SystemClock.elapsedRealtime()
+        val times = if (store.getString("soughtKey", null) == key) store.getInt("soughtTimes", 0) else 0
+        if (times >= TIMES || times > 0 && now - soughtAt < AGAIN_MS || looking?.isActive == true) return
+        soughtAt = now
+        store.edit().putString("soughtKey", key).putInt("soughtTimes", times + 1).apply()
+        look(app, w, longArrayOf(0)) { result ->
+            if (result != null) {
+                if (WatchHistory.latest(app)?.key == key) store.edit().putString("wideKey", key).putString("wideId", result.id).apply()
+                PrismWidgets.refresh(app, PrismWidgets.VIDEO)
+            }
+        }
+    }
+
+    private val EPISODE = Regex("(?i)S\\d+ ?E\\d+.*")
+    private val YEAR = Regex("\\d{4}")
+
+    private fun store(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+    private fun names(context: Context) = context.getSharedPreferences(NAMES, Context.MODE_PRIVATE)
+
+    // ---- Which title it is
+
+    /** The first of the ways to know the title that leads to a poster: its ids, its name before, the library, the databases. */
+    internal suspend fun find(app: Context, w: Wanted): Found? {
+        TrackerStore.init(app)
+        TitleLookup.init(app)
+        val type = if (w.series) Title.TV else Title.MOVIE
+        if (w.imdb != null || w.tmdb != null) {
+            art(app, w, TrackerOnline.resolve(app, Title(Title.idOf(type, w.imdb, w.tmdb), type, w.tmdb, w.imdb, w.name)))?.let { return it }
+        }
+        if (w.name.isBlank()) return null
+        names(app).getString(w.byName, null)?.let { id -> cached(app, id)?.let { return Found(id, it) } }
+        library(w)?.let { title -> art(app, w, title)?.let { return it } }
+        if (!w.online) return null
+        withContext(Dispatchers.Main) { TitleLookup.findMeta(w.name, w.year, w.series) }?.let { meta ->
+            val title = TrackerOnline.resolve(app, Title(Title.idOf(type, meta.imdbId, null), type, null, meta.imdbId, meta.name))
+            art(app, w, title)?.let { return it }
+        }
+        // (an episode sent without its number isn't found among the movies)
+        val results = TrackerOnline.search(app, w.name, if (w.series) TrackerOnline.Kind.TV else TrackerOnline.Kind.ALL).map { it.title }.filter { fits(w, it) }
+        return results.firstOrNull { it.type == type }?.let { art(app, w, it) } ?: results.firstOrNull { it.type != type }?.let { art(app, w, it) }
+    }
+
+    /** The title of the library with that name, if there's just one. */
+    internal fun library(w: Wanted): Title? {
+        val same = TrackerStore.allEntries().map { it.title }.filter { fits(w, it) }
+        val type = if (w.series) Title.TV else Title.MOVIE
+        return same.filter { it.type == type }.ifEmpty { same }.singleOrNull()
+    }
+
+    private fun fits(w: Wanted, title: Title): Boolean {
+        if (w.series && !title.isShow || TrackerOnline.matches(w.name, title) < Match.SAME) return false
+        val year = w.year?.toIntOrNull() ?: return true
+        val released = title.year?.toIntOrNull() ?: return true
+        // (in a show's name it's often the episode's year)
+        return if (title.isShow) released <= year + 1 else abs(released - year) <= 1
+    }
+
+    // ---- Its poster
+
+    /** The title's poster, from the device or the databases. */
+    private fun art(app: Context, w: Wanted, title: Title): Found? {
+        val id = Title.idOf(title.type, title.imdb, title.tmdb)
+        val bitmap = cached(app, id) ?: run {
+            val art = TrackerOnline.wide(app, title)
+            val made = download(art.titled, "w1280") ?: download(art.plain, "w1280")?.let { named(it, download(art.logo, "w500")) } ?: return null
+            save(app, id, made)
+            made
+        }
+        if (w.name.isNotBlank()) names(app).edit().putString(w.byName, id).apply()
+        return Found(id, bitmap)
+    }
+
+    private fun folder(context: Context) = File(context.filesDir, "widget_wide")
+
+    private fun file(context: Context, id: String) = File(folder(context), id.replace(Regex("[^A-Za-z0-9]"), "_") + ".jpg")
+
+    private fun cached(context: Context, id: String): Bitmap? {
+        val file = file(context, id).takeIf { it.isFile } ?: return null
         return try {
-            file(context).takeIf { it.isFile }?.let { BitmapFactory.decodeFile(it.path) }
+            BitmapFactory.decodeFile(file.path)?.also { file.setLastModified(System.currentTimeMillis()) }
         } catch (_: OutOfMemoryError) {
             null
         }
     }
 
-    private fun store(context: Context) = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-
-    private fun file(context: Context) = File(context.filesDir, "widget_wide.jpg")
-
-    private fun load(app: Context, imdb: String?, tmdb: Int?, series: Boolean): Bitmap? {
-        val type = if (series) Title.TV else Title.MOVIE
-        val id = imdb ?: "$type:$tmdb"
-        val file = file(app)
-        // (the next episode of the same show)
-        if (store(app).getString("wideTitle", null) == id && file.isFile) BitmapFactory.decodeFile(file.path)?.let { return it }
-        TrackerStore.init(app)
-        val title = TrackerOnline.resolve(app, Title(Title.idOf(type, imdb, tmdb), type, tmdb, imdb, ""))
-        val art = TrackerOnline.wide(app, title)
-        val bitmap = download(art.titled, "w1280") ?: download(art.plain, "w1280")?.let { named(it, download(art.logo, "w500")) } ?: return null
+    /** Keeps it, and only the ones shown last. */
+    @Synchronized
+    internal fun save(app: Context, id: String, bitmap: Bitmap) {
+        folder(app).mkdirs()
+        val file = file(app, id)
         val temp = File(file.path + ".tmp")
         temp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-        // (the file was another title's until now: what was kept with it isn't any more)
-        if (temp.renameTo(file)) store(app).edit().putString("wideTitle", id).remove("wideKey").remove("posterTitle").remove("posterKey").apply()
-        // (upright ones, from version 1.0.186)
+        temp.renameTo(file)
+        folder(app).listFiles().orEmpty().filter { it != file }.sortedByDescending { it.lastModified() }.drop(KEPT - 1).forEach { it.delete() }
+        val names = names(app)
+        val gone = names.all.filterValues { it is String && !file(app, it).isFile }.keys
+        if (gone.isNotEmpty()) names.edit().apply { gone.forEach { remove(it) } }.apply()
+        // (the single ones of versions 1.0.186 and 1.0.189)
         File(app.filesDir, "widget_poster.jpg").delete()
-        return bitmap
+        File(app.filesDir, "widget_wide.jpg").delete()
     }
 
     private fun download(path: String?, size: String): Bitmap? {
