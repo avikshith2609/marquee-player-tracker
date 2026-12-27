@@ -23,19 +23,17 @@ jobs:
           java-version: 21
           cache: gradle
 
-      # What the build downloads is kept between builds (Maven Central turns down a build now and then
-      # when all of it is asked for each time)
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches/modules-2
-            ~/.gradle/wrapper
-            ~/.m2/repository
-          key: gradle-${{ hashFiles('**/*.gradle', 'gradle/wrapper/gradle-wrapper.properties', 'gradle.properties') }}
-          restore-keys: gradle-
-
       - name: Unit tests (Dolby Vision profile 7 to 8.1 conversion)
-        run: ./gradlew --no-daemon :app:testLatestUniversalDebugUnitTest
+        # (Maven Central turns down a download now and then: what's missing is asked for again. Nothing more
+        # goes into the Actions cache: the signing key is in it, and a full cache drops what's in it.)
+        run: |
+          for try in 1 2 3; do
+            ./gradlew --no-daemon :app:testLatestUniversalDebugUnitTest 2>&1 | tee test.log && exit 0
+            grep -q "Could not \(download\|resolve\|GET\)\|Failed to fetch maven artifact" test.log || exit 1
+            sleep $((try * 45))
+          done
+          exit 1
+        shell: bash
 
       # Release signing key: every release since the first is signed with the key kept in this
       # repository's Actions cache (dv-test-signing-key-v1). A weekly job (keep-signing-key.yml) keeps
