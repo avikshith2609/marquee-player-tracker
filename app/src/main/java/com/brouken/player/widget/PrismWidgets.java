@@ -225,7 +225,11 @@ public final class PrismWidgets {
             if (kind == VIDEO && now == null) {
                 entry = WatchHistory.latest(context);
                 if (entry != null) {
-                    still = WatchHistory.still(context, entry);
+                    // (its poster; for a video that's no known title, the frame it was left on)
+                    still = TitlePoster.kept(context, entry.key);
+                    if (still == null) {
+                        still = WatchHistory.still(context, entry);
+                    }
                 }
             }
             return new Content(kind, access, now, entry, still);
@@ -258,9 +262,9 @@ public final class PrismWidgets {
             this.titleLines = titleLines;
         }
 
-        /** {@code wide}: the picture is a video's (16:9), not an album cover (square). */
-        static Plan of(boolean wide, float width, float height, float fontScale) {
-            final float ratio = wide ? 16f / 9f : 1f;
+        /** {@code wide}: the picture is a video's (16:9), not an album cover (square); {@code poster}: 2:3. */
+        static Plan of(boolean wide, boolean poster, float width, float height, float fontScale) {
+            final float ratio = poster ? 2f / 3f : wide ? 16f / 9f : 1f;
             final float scale = Math.max(1f, fontScale);
             if (height < 100f) {
                 final float artHeight = Math.max(24f, height - 20f);
@@ -271,6 +275,10 @@ public final class PrismWidgets {
             }
             // Square-ish, for music: the cover as large as the widget, the text and buttons over it
             if (!wide && width >= 170f && height >= 170f && height <= width * 1.4f && width <= height * 1.4f) {
+                return new Plan(COVER, width, height, width >= 220f ? 3 : 1, height >= 260f * scale, 1);
+            }
+            // A poster fills anything that isn't clearly wider than it's high, likewise
+            if (poster && width >= 170f && height >= 170f && width <= height * 1.4f) {
                 return new Plan(COVER, width, height, width >= 220f ? 3 : 1, height >= 260f * scale, 1);
             }
             if (width < 190f) {
@@ -349,7 +357,9 @@ public final class PrismWidgets {
                 return message(content);
             }
             final boolean music = kind == MUSIC;
-            final Plan plan = Plan.of(!music, size.getWidth(), size.getHeight(), fontScale);
+            final Bitmap source = content.now != null ? content.now.art : content.still;
+            final boolean poster = !music && source != null && source.getHeight() > source.getWidth() * 1.2f;
+            final Plan plan = Plan.of(!music, poster, size.getWidth(), size.getHeight(), fontScale);
             // (music centres its text beside or under the cover; a video's stays at the start, like a title)
             final int layout = plan.type == Plan.STRIP ? R.layout.prism_widget_strip
                     : plan.type == Plan.SMALL ? R.layout.prism_widget_small
@@ -389,7 +399,6 @@ public final class PrismWidgets {
             }
 
             // The picture
-            final Bitmap source = now != null ? now.art : content.still;
             views.setImageViewBitmap(R.id.prism_widget_art, picture(source, plan, small));
 
             // What it is
@@ -468,8 +477,17 @@ public final class PrismWidgets {
                 views.setViewVisibility(R.id.prism_widget_prev, three ? View.VISIBLE : View.GONE);
                 views.setViewVisibility(R.id.prism_widget_next, three ? View.VISIBLE : View.GONE);
                 if (three) {
-                    views.setOnClickPendingIntent(R.id.prism_widget_prev, action(MediaSessions.ACTION_PREVIOUS, pkg));
-                    views.setOnClickPendingIntent(R.id.prism_widget_next, action(MediaSessions.ACTION_NEXT, pkg));
+                    final boolean video = kind == VIDEO;
+                    if (video) {
+                        views.setImageViewResource(R.id.prism_widget_prev, R.drawable.ncp_replay_10);
+                        views.setImageViewResource(R.id.prism_widget_next, R.drawable.ncp_forward_10);
+                        views.setInt(R.id.prism_widget_prev, "setColorFilter", 0xFFFFFFFF);
+                        views.setInt(R.id.prism_widget_next, "setColorFilter", 0xFFFFFFFF);
+                        views.setContentDescription(R.id.prism_widget_prev, context.getString(R.string.pip_back_10));
+                        views.setContentDescription(R.id.prism_widget_next, context.getString(R.string.pip_forward_10));
+                    }
+                    views.setOnClickPendingIntent(R.id.prism_widget_prev, action(video ? MediaSessions.ACTION_BACK : MediaSessions.ACTION_PREVIOUS, pkg));
+                    views.setOnClickPendingIntent(R.id.prism_widget_next, action(video ? MediaSessions.ACTION_FORWARD : MediaSessions.ACTION_NEXT, pkg));
                 }
             } else if (!small) {
                 final int buttons = live ? plan.buttons : Math.min(1, plan.buttons);
@@ -510,6 +528,7 @@ public final class PrismWidgets {
             } else if (kind == MUSIC) {
                 text = R.string.prism_widget_nothing;
                 views.setImageViewResource(R.id.prism_widget_icon, R.drawable.prism_widget_music);
+                views.setOnClickPendingIntent(R.id.prism_widget_item, action(WidgetActionReceiver.ACTION_LOOK, null));
             } else {
                 text = R.string.prism_widget_no_video;
                 views.setImageViewResource(R.id.prism_widget_icon, R.drawable.prism_widget_movie);
@@ -549,7 +568,9 @@ public final class PrismWidgets {
                 final float scale = Math.max(w / (float) source.getWidth(), h / (float) source.getHeight());
                 final Matrix matrix = new Matrix();
                 matrix.setScale(scale, scale);
-                matrix.postTranslate((w - source.getWidth() * scale) / 2f, (h - source.getHeight() * scale) / 2f);
+                matrix.postTranslate((w - source.getWidth() * scale) / 2f, 
+                        // (a poster is cut more at its foot: faces and names are higher up)
+                        (h - source.getHeight() * scale) * (source.getHeight() > source.getWidth() * 1.2f ? 0.3f : 0.5f));
                 shader.setLocalMatrix(matrix);
                 paint.setShader(shader);
                 canvas.drawRoundRect(bounds, radius, radius, paint);
@@ -613,7 +634,7 @@ public final class PrismWidgets {
                     .setAction(WidgetActionReceiver.ACTION_PREFIX + action)
                     .putExtra(WidgetActionReceiver.EXTRA_PACKAGE, packageName);
             final int index = MediaSessions.ACTION_PREVIOUS.equals(action) ? 1 : MediaSessions.ACTION_PLAY_PAUSE.equals(action) ? 2
-                    : MediaSessions.ACTION_NEXT.equals(action) ? 3 : MediaSessions.ACTION_BACK.equals(action) ? 4 : 5;
+                    : MediaSessions.ACTION_NEXT.equals(action) ? 3 : MediaSessions.ACTION_BACK.equals(action) ? 4 : WidgetActionReceiver.ACTION_LOOK.equals(action) ? 6 : 5;
             final int code = 100 + kind * 10 + index;
             return PendingIntent.getBroadcast(context, code, intent,
                     PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);

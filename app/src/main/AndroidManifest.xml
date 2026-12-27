@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Updates from the GitHub releases, handed to Android's installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Optional: quick taps on the small window's 10-second buttons (see PipTaps) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- The videos on the device, for the start page -->
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission
@@ -813,7 +815,11 @@
         </receiver>
         <receiver
             android:name=".widget.WidgetActionReceiver"
-            android:exported="false" />
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- The home screen opens it: it only changes the look of one of Prism Player's own widgets -->
         <activity
             android:name=".widget.WidgetSettingsActivity"

@@ -242,6 +242,7 @@ class TrackerActivity : Activity() {
             rebuild()
         }
         refreshFromDatabases(false)
+        com.brouken.player.widget.MediaSessions.ensure(this, null)
         // What the player marked watched since the last time
         val finished = Finished.news(this)
         if (finished.isNotEmpty()) root.post {
