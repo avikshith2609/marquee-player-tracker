@@ -395,6 +395,10 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
         if (player == null || player.getMediaItemCount() < 1 || player.getCurrentPosition() < 0 || playerView == null || playerView.getWidth() < 0)
             return;
 
+        // (a video that can't be sought in would start over)
+        if (!player.isCurrentMediaItemSeekable())
+            return;
+
         long current = player.getCurrentPosition();
         // Rewind and start of the video (+ 0.5 sec tolerance)
         if (posX < playerView.getWidth() * 0.35 && current <= 500)

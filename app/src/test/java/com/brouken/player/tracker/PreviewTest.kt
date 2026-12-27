@@ -178,7 +178,7 @@ class PreviewTest {
             val f = Float::class.javaPrimitiveType
             android.graphics.RenderNode::class.java.getDeclaredMethod("stretch", f, f, f, f).apply { isAccessible = true }.invoke(node, 0f, by * .1f + .001f, node.width.toFloat(), node.height.toFloat())
             drawn++
-            return true
+            return !held
         }
         companion object { var drawn = 0 }
     }
