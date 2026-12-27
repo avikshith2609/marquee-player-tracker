@@ -127,6 +127,11 @@ class WidgetsTest {
         assertEquals(100f, beside.artWidth, .1f)
         assertEquals(PrismWidgets.Plan.COVER, PrismWidgets.Plan.of(true, true, 300f, 300f, 1f).type)
         assertEquals(PrismWidgets.Plan.COVER, PrismWidgets.Plan.of(true, true, 260f, 420f, 1f).type)
+        // (the tablet held sideways: nearly square, and the whole wide picture on top)
+        val square = PrismWidgets.Plan.of(true, false, 343f, 342f, 1f)
+        assertEquals(PrismWidgets.Plan.BIG, square.type)
+        assertEquals(311f, square.artWidth, .1f)
+        assertEquals(311f * 9 / 16, square.artHeight, .1f)
         val frame = PrismWidgets.Plan.of(true, false, 507f, 182f, 1f)
         assertTrue("a frame of the video stays wide", frame.artWidth > frame.artHeight * 1.7f)
     }

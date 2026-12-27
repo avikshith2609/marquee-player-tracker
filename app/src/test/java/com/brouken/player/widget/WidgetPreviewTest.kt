@@ -34,7 +34,7 @@ class WidgetPreviewTest {
         while (TitlePoster.playing() == null && System.currentTimeMillis() < end) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle() }
         println("SHOTBEGIN poster ${TitlePoster.playing()?.width}x${TitlePoster.playing()?.height} kept=${TitlePoster.kept(app, "key") != null}")
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
-        for ((name, w, h) in listOf(Triple("wide", 507f, 182f), Triple("square", 300f, 300f), Triple("tall", 260f, 420f), Triple("small", 150f, 180f), Triple("strip", 360f, 80f), Triple("big", 520f, 330f))) {
+        for ((name, w, h) in listOf(Triple("wide", 507f, 182f), Triple("square", 343f, 342f), Triple("tall", 300f, 380f), Triple("small", 280f, 270f), Triple("strip", 360f, 80f), Triple("big", 520f, 330f))) {
             val views = PrismWidgets.preview(app, PrismWidgets.VIDEO, SizeF(w, h), WidgetLook.standard().withVisible(false))
             val box = FrameLayout(a)
             val v = views.apply(a, box)
