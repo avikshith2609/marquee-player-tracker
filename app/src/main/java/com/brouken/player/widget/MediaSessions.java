@@ -138,7 +138,13 @@ public final class MediaSessions {
     /** For the music widget: what's playing that isn't a video, or else the last one paused. */
     @Nullable
     public static Now music(Context context) {
-        return pick(context, false);
+        final Now music = pick(context, false);
+        if (music != null || PrismWidgets.present(context, PrismWidgets.VIDEO)) {
+            return music;
+        }
+        // (with no video widget for it, another app's video is better than "Nothing playing")
+        final Now video = pick(context, true);
+        return video == null || context.getPackageName().equals(video.packageName) ? null : video;
     }
 
     /** For the video widget: a video playing, or else one paused. */
@@ -194,10 +200,14 @@ public final class MediaSessions {
         final boolean ours = context.getPackageName().equals(packageName);
         Bitmap art = art(context, metadata);
         if (art == null && ours) {
-            // (Prism Player's session has no picture: a recent frame of the video)
-            art = LiveFrame.get();
+            // (our own session has no picture: the title's poster, or for a video that's no known title a
+            // recent frame of it)
+            art = TitlePoster.playing();
+            if (art == null) {
+                art = LiveFrame.get();
+            }
         }
-        final boolean video = ours || (art != null && art.getWidth() >= art.getHeight() * 1.3f);
+        final boolean video = ours || isVideo(context, packageName, album, art);
         final boolean playing = state != null && (state.getState() == PlaybackState.STATE_PLAYING
                 || state.getState() == PlaybackState.STATE_BUFFERING
                 || state.getState() == PlaybackState.STATE_FAST_FORWARDING
@@ -215,6 +225,23 @@ public final class MediaSessions {
         PendingIntent open = controller.getSessionActivity();
         return new Now(packageName, appName, appIcon, title, subtitle, art, playing, video,
                 position(state), metadata.getLong(MediaMetadata.METADATA_KEY_DURATION), open);
+    }
+
+    /** Whether another app plays a video, not music: by what kind of app it is, else by a wide picture. */
+    private static boolean isVideo(Context context, String packageName, @Nullable String album, @Nullable Bitmap art) {
+        if (!TextUtils.isEmpty(album)) {
+            return false;
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            try {
+                final int category = context.getPackageManager().getApplicationInfo(packageName, 0).category;
+                if (category == ApplicationInfo.CATEGORY_AUDIO || category == ApplicationInfo.CATEGORY_VIDEO) {
+                    return category == ApplicationInfo.CATEGORY_VIDEO;
+                }
+            } catch (PackageManager.NameNotFoundException | RuntimeException ignored) {
+            }
+        }
+        return art != null && art.getWidth() >= art.getHeight() * 1.3f;
     }
 
     /** Where it is now: the last position told, moved on by the time since, at its speed. */
@@ -444,19 +471,70 @@ public final class MediaSessions {
     static void start(Context context) {
         final Context app = context.getApplicationContext();
         final MediaSessionManager manager = app.getSystemService(MediaSessionManager.class);
-        if (manager == null || sessionsListener != null) {
+        if (manager == null) {
             return;
         }
-        sessionsListener = controllers -> {
-            follow(app, controllers);
-            PrismWidgets.refreshMediaSoon(app);
-        };
         try {
-            manager.addOnActiveSessionsChangedListener(sessionsListener, listener(app), handler);
+            if (sessionsListener == null) {
+                final MediaSessionManager.OnActiveSessionsChangedListener changes = controllers -> {
+                    follow(app, controllers);
+                    PrismWidgets.refreshMediaSoon(app);
+                };
+                manager.addOnActiveSessionsChangedListener(changes, listener(app), handler);
+                sessionsListener = changes;
+            }
             follow(app, manager.getActiveSessions(listener(app)));
-        } catch (SecurityException e) {
-            sessionsListener = null;
+        } catch (SecurityException ignored) {
         }
+    }
+
+    // ---- Kept connected
+
+    private static final long CONNECT_WAIT_MS = 4_000L;
+    private static final long RECONNECT_EVERY_MS = 60_000L;
+    private static long reconnectedAt = -RECONNECT_EVERY_MS;
+
+    /**
+     * Android connects the listener by itself, but at times it doesn't again (mostly after the app was
+     * updated), and then nothing tells the widgets what plays: "Nothing playing" stays. Checked whenever
+     * the app or a widget has a reason to run, and every quarter of an hour the device is in use: if it
+     * isn't connected a few seconds later, it's asked for again. {@code done} is run at the end, in any case.
+     */
+    public static void ensure(Context context, @Nullable Runnable done) {
+        final Context app = context.getApplicationContext();
+        final Runnable end = done != null ? done : () -> { };
+        handler.post(() -> {
+            if (MediaListener.connected || !hasAccess(app)
+                    || !(PrismWidgets.present(app, PrismWidgets.MUSIC) || PrismWidgets.present(app, PrismWidgets.VIDEO))) {
+                end.run();
+                return;
+            }
+            // (what plays can be followed from here meanwhile, for as long as the app runs)
+            start(app);
+            PrismWidgets.refreshMediaSoon(app);
+            handler.postDelayed(() -> {
+                final long now = SystemClock.elapsedRealtime();
+                if (MediaListener.connected || now - reconnectedAt < RECONNECT_EVERY_MS) {
+                    end.run();
+                    return;
+                }
+                reconnectedAt = now;
+                // (asking for it alone does nothing while Android believes it's connected)
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    try {
+                        android.service.notification.NotificationListenerService.requestUnbind(listener(app));
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                handler.postDelayed(() -> {
+                    try {
+                        android.service.notification.NotificationListenerService.requestRebind(listener(app));
+                    } catch (RuntimeException ignored) {
+                    }
+                    end.run();
+                }, 600L);
+            }, CONNECT_WAIT_MS);
+        });
     }
 
     static void stop(Context context) {

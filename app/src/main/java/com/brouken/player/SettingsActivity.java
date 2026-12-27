@@ -1,5 +1,6 @@
 package com.brouken.player;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.Build;
@@ -91,6 +92,16 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     public static class SettingsFragment extends PreferenceFragmentCompat {
+        @Override
+        public void onResume() {
+            super.onResume();
+            // (allowed, or not any more, on Android's own page)
+            final Preference pipTaps = findPreference("pipTaps");
+            if (pipTaps != null) {
+                pipTaps.setSummary(PipTaps.allowed(requireContext()) ? R.string.pref_pip_taps_on : R.string.pref_pip_taps_off);
+            }
+        }
+
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             Prefs.initDefaults(getPreferenceManager().getSharedPreferences(), requireContext());
@@ -226,6 +237,21 @@ public class SettingsActivity extends AppCompatActivity {
             if (colors != null) {
                 colors.setOnPreferenceChangeListener((preference, value) -> {
                     requireView().post(() -> requireActivity().recreate());
+                    return true;
+                });
+            }
+
+            final Preference pipTaps = findPreference("pipTaps");
+            if (pipTaps != null) {
+                if (Build.VERSION.SDK_INT < 26 || !Utils.isPiPSupported(getContext())) {
+                    pipTaps.setVisible(false);
+                }
+                pipTaps.setOnPreferenceClickListener(preference -> {
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + requireContext().getPackageName())));
+                    } catch (android.content.ActivityNotFoundException ignored) {
+                    }
                     return true;
                 });
             }

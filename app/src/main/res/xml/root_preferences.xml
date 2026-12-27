@@ -63,6 +63,11 @@
             app:summaryOff="@string/pref_auto_pip_off"
             app:title="@string/pref_auto_pip" />
 
+        <Preference
+            app:key="pipTaps"
+            app:persistent="false"
+            app:title="@string/pref_pip_taps" />
+
         <SwitchPreferenceCompat
             app:key="skipSilence"
             app:defaultValue="false"

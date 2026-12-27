@@ -8,17 +8,28 @@ import android.service.notification.NotificationListenerService;
  */
 public class MediaListener extends NotificationListenerService {
 
+    /** Android has it connected: it tells when something starts or stops playing (see MediaSessions.ensure). */
+    static volatile boolean connected;
+
     @Override
     public void onListenerConnected() {
         super.onListenerConnected();
+        connected = true;
         MediaSessions.start(this);
         PrismWidgets.refreshMediaSoon(this);
     }
 
     @Override
     public void onListenerDisconnected() {
+        connected = false;
         MediaSessions.stop(this);
         PrismWidgets.refreshMediaSoon(this);
         super.onListenerDisconnected();
+    }
+
+    @Override
+    public void onDestroy() {
+        connected = false;
+        super.onDestroy();
     }
 }

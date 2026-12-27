@@ -1001,6 +1001,15 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /** The title's poster, for the video widget (instead of a frame of the video), now it's known which it is. */
+    private void findWidgetPoster(@Nullable String imdbId, int tmdbId, boolean series) {
+        if (mPrefs.mediaUri == null || Utils.isTvBox(this)) {
+            return;
+        }
+        com.brouken.player.widget.TitlePoster.find(this, mPrefs.mediaUri.toString(), imdbId, tmdbId, series,
+                () -> com.brouken.player.widget.TitlePoster.keep(this, widgetKey()));
+    }
+
     /** The app that opened the video playing (Nuvio...), or null: the video widget opens it again. */
     @Nullable
     private String launchedBy;
@@ -1060,6 +1069,7 @@ public class PlayerActivity extends Activity {
             return;
         }
         final long duration = player.getDuration() == C.TIME_UNSET ? 0L : player.getDuration();
+        com.brouken.player.widget.TitlePoster.keep(this, key);
         com.brouken.player.widget.WatchHistory.record(this, new com.brouken.player.widget.WatchHistory.Entry(
                 key, title, detail, positionMs, duration, !app, app ? launchedBy : null));
     }
@@ -1268,6 +1278,7 @@ public class PlayerActivity extends Activity {
     public void onStop() {
         super.onStop();
         alive = false;
+        pipTaps.hide();
         // The app that opened a playlist hears where things are (Home, screen off), when it asked to
         if (playlist != null && !isChangingConfigurations()) {
             sendPlaylistReport(playlistEndBy());
@@ -1689,7 +1700,12 @@ public class PlayerActivity extends Activity {
                         return;
                     }
 
-                    switch (intent.getIntExtra(EXTRA_CONTROL_TYPE, 0)) {
+                    final int control = intent.getIntExtra(EXTRA_CONTROL_TYPE, 0);
+                    if (control == CONTROL_TYPE_BACK || control == CONTROL_TYPE_FORWARD) {
+                        // (another tap right after it would be Android's double tap, which resizes the window)
+                        pipTaps.pressed();
+                    }
+                    switch (control) {
                         case CONTROL_TYPE_PLAY:
                             player.play();
                             break;
@@ -1707,6 +1723,7 @@ public class PlayerActivity extends Activity {
             };
             ContextCompat.registerReceiver(this, mReceiver, new IntentFilter(ACTION_MEDIA_CONTROL), ContextCompat.RECEIVER_EXPORTED);
         } else {
+            pipTaps.hide();
             setSubtitleTextSize();
             if (mPrefs.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
                 playerView.setScale(mPrefs.scale);
@@ -5724,6 +5741,22 @@ public class PlayerActivity extends Activity {
         subtitleView.setFractionalTextSize(Math.min(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * 2, Math.max(usual, readable)));
     }
 
+    /** The taps right after a press of the small window's 10-second buttons. */
+    private final PipTaps pipTaps = new PipTaps(this, button -> {
+        if (player == null) {
+            return;
+        }
+        if (button < 0) {
+            player.seekBack();
+        } else if (button > 0) {
+            player.seekForward();
+        } else if (player.getPlayWhenReady()) {
+            player.pause();
+        } else {
+            player.play();
+        }
+    });
+
     /** The small window's middle button: 0 not set yet, else CONTROL_TYPE_PLAY or CONTROL_TYPE_PAUSE. */
     private int pictureInPictureButton;
 
@@ -5776,7 +5809,9 @@ public class PlayerActivity extends Activity {
     @TargetApi(26)
     private RemoteAction pictureInPictureAction(int iconId, int resTitle, int controlType, int requestCode) {
         final PendingIntent intent = PendingIntent.getBroadcast(PlayerActivity.this, requestCode,
-                new Intent(ACTION_MEDIA_CONTROL).setPackage(getPackageName()).putExtra(EXTRA_CONTROL_TYPE, controlType),
+                new Intent(ACTION_MEDIA_CONTROL).setPackage(getPackageName()).putExtra(EXTRA_CONTROL_TYPE, controlType)
+                        // (told at once)
+                        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
                 PendingIntent.FLAG_IMMUTABLE);
         final Icon icon = Icon.createWithResource(PlayerActivity.this, iconId);
         final String title = getString(resTitle);
@@ -6268,6 +6303,12 @@ public class PlayerActivity extends Activity {
         titleLookupUri = mPrefs.mediaUri;
         skipVideoChanged();
         loadApiArtwork();
+        com.brouken.player.widget.TitlePoster.start(mPrefs.mediaUri.toString());
+        final boolean idsSent = apiImdbId != null || apiTmdbId != null;
+        if (idsSent) {
+            findWidgetPoster(apiImdbId, apiTmdbId == null ? -1 : wholeNumber(apiTmdbId),
+                    apiSeason > 0 || (mediaTitle != null && mediaTitle.episode != null));
+        }
         titleLogo = null;
         titleLogoLocal = false;
         titleBackdrop = null;
@@ -6297,6 +6338,9 @@ public class PlayerActivity extends Activity {
                     onTitleOrigin(meta);
                     // Its IMDb id, for the intro and credits times
                     onTitleIdFound(meta.imdbId);
+                    if (!idsSent) {
+                        findWidgetPoster(meta.imdbId, -1, series);
+                    }
                     if (mPrefs.pauseRatings) {
                         int season = 0;
                         int episode = 0;

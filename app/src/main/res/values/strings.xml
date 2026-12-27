@@ -26,6 +26,9 @@
     <string name="pref_auto_pip">Auto picture-in-picture</string>
     <string name="pref_auto_pip_on">Switch to PiP when leaving the app</string>
     <string name="pref_auto_pip_off">Do not automatically switch to PiP</string>
+    <string name="pref_pip_taps">Quick taps in picture-in-picture</string>
+    <string name="pref_pip_taps_on">On: tap the 10-second buttons as fast as you like.</string>
+    <string name="pref_pip_taps_off">Android takes two quick taps on the small window as its own double tap and resizes it. To catch them, Marquee needs “Appear on top”: tap here, then switch Marquee on.</string>
     <string name="pref_skip_silence">Skip silence</string>
     <string name="pref_skip_silence_on">Skip parts with silence on the audio stream</string>
     <string name="pref_skip_silence_off">Play content as is</string>

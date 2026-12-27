@@ -259,6 +259,7 @@ public class FilesActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        com.brouken.player.widget.MediaSessions.ensure(this, null);
         prefs = new Prefs(this);
         if (ui != null && !Look.current(this).equals(ui.getLook())) {
             recreate();
