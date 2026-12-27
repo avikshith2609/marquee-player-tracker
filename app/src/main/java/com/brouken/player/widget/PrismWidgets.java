@@ -301,12 +301,15 @@ public final class PrismWidgets {
             }
             float artWidth = width - 32f;
             float artHeight = artWidth / ratio;
-            final float most = height - 32f - 130f * scale;
+            // A video's picture keeps the widget's whole width as long as its title, the timeline and the buttons
+            // fit under it; the app's name and a second line for the title only come with room to spare
+            final float room = height - 32f - artHeight;
+            final float most = height - 32f - (wide ? 124f : 130f) * scale;
             if (artHeight > most) {
                 artHeight = Math.max(60f, most);
                 artWidth = artHeight * ratio;
             }
-            return new Plan(BIG, artWidth, artHeight, 3, true, 2);
+            return new Plan(BIG, artWidth, artHeight, 3, !wide || room >= 150f * scale, !wide || room >= 176f * scale ? 2 : 1);
         }
     }
 
