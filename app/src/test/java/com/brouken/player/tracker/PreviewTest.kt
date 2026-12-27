@@ -161,6 +161,28 @@ class PreviewTest {
         })
     }
 
+    /** What Android's own does (it does nothing in these tests): stretches the picture it's drawn into, easing back once let go. */
+    private class Stretch(context: Context) : android.widget.EdgeEffect(context) {
+        var by = 0f
+        var held = false
+        override fun onPull(delta: Float, at: Float) { by = (by + delta).coerceIn(0f, 1f); held = true }
+        override fun onPullDistance(delta: Float, at: Float): Float { onPull(delta, at); return delta }
+        override fun getDistance() = by
+        override fun onRelease() { held = false }
+        override fun isFinished() = by == 0f
+        override fun draw(canvas: android.graphics.Canvas): Boolean {
+            if (canvas !is android.graphics.RecordingCanvas) { by = 0f; return false }
+            if (!held) { by *= .8f; if (by < .002f) by = 0f }
+            if (by == 0f) return false
+            val node = android.graphics.RecordingCanvas::class.java.getDeclaredField("mNode").apply { isAccessible = true }.get(canvas) as android.graphics.RenderNode
+            val f = Float::class.javaPrimitiveType
+            android.graphics.RenderNode::class.java.getDeclaredMethod("stretch", f, f, f, f).apply { isAccessible = true }.invoke(node, 0f, by * .1f + .001f, node.width.toFloat(), node.height.toFloat())
+            drawn++
+            return true
+        }
+        companion object { var drawn = 0 }
+    }
+
     /** Pulled down past the top and let go, as a finger does. */
     private fun pull(a: Activity) {
         val list = all(a).first { it is androidx.recyclerview.widget.RecyclerView }
@@ -171,13 +193,9 @@ class PreviewTest {
             val e = android.view.MotionEvent.obtain(down, t, action, 300f, y, 0)
             list.dispatchTouchEvent(e); e.recycle(); t += 16
         }
-        println("SHOTBEGIN pull enabled=${android.animation.ValueAnimator.areAnimatorsEnabled()} over=${list.overScrollMode} can=${list.canScrollVertically(-1)}")
-        try {
-            android.animation.ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).apply { isAccessible = true }.invoke(null, 1f)
-        } catch (e: Throwable) { println("SHOTBEGIN pull scale $e") }
-        val lone = android.widget.EdgeEffect(a)
-        lone.onPull(0.4f, 0.5f)
-        println("SHOTBEGIN pull enabled=${android.animation.ValueAnimator.areAnimatorsEnabled()} lone=${lone.distance} finished=${lone.isFinished}")
+        (list as androidx.recyclerview.widget.RecyclerView).edgeEffectFactory = object : androidx.recyclerview.widget.RecyclerView.EdgeEffectFactory() {
+            override fun createEdgeEffect(view: androidx.recyclerview.widget.RecyclerView, direction: Int): android.widget.EdgeEffect = Stretch(a)
+        }
         send(0, 500f)
         for (i in 1..12) {
             send(2, 500f + i * 40)
@@ -191,7 +209,7 @@ class PreviewTest {
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(16))
             v(a).viewTreeObserver.dispatchOnPreDraw()
         }
-        println("SHOTBEGIN pull after=${glow()?.let { androidx.core.widget.EdgeEffectCompat.getDistance(it) }} finished=${glow()?.isFinished}")
+        println("SHOTBEGIN pull after=${glow()?.let { androidx.core.widget.EdgeEffectCompat.getDistance(it) }} finished=${glow()?.isFinished} drawn=${Stretch.drawn}")
     }
 
     private fun v(a: Activity) = a.window.decorView
