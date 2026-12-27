@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in Prism Player doesn't work as it should
+description: Something in Marquee doesn't work as it should
 labels: ["bug"]
 body:
   - type: textarea
@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Prism Player version
+      label: Marquee version
       description: Settings › About, or the release you installed.
       placeholder: "e.g. 1.0.98"
     validations:

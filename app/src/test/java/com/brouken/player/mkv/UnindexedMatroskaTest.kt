@@ -24,7 +24,7 @@ import java.util.Random
 
 /** A made-up Matroska video without an index: seeking in it lands where it should. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36], application = android.app.Application::class)
 class UnindexedMatroskaTest {
 
     private class Times : ExtractorOutput {

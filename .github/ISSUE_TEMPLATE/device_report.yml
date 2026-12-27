@@ -21,7 +21,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Prism Player version
+      label: Marquee version
       placeholder: "e.g. 1.0.98"
   - type: dropdown
     id: content

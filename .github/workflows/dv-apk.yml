@@ -94,15 +94,16 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/latestUniversal/release/*.apk "dist/PrismPlayer-1.0.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/latestUniversal/release/*.apk "dist/Marquee-1.0.${{ github.run_number }}.apk"
           # The same file under names that never change, so that
-          # /releases/latest/download/PrismPlayer.apk is always the newest (for the Downloader app on
-          # TVs and the in-app updater)
-          cp "dist/PrismPlayer-1.0.${{ github.run_number }}.apk" dist/PrismPlayer.apk
+          # /releases/latest/download/Marquee.apk is always the newest (for the Downloader app on TVs and
+          # the in-app updater); PrismPlayer.apk, its name before, is what older installs ask for
+          cp "dist/Marquee-1.0.${{ github.run_number }}.apk" dist/Marquee.apk
+          cp "dist/Marquee-1.0.${{ github.run_number }}.apk" dist/PrismPlayer.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PrismPlayer-1.0.${{ github.run_number }}
+          name: Marquee-1.0.${{ github.run_number }}
           path: dist/*.apk
           if-no-files-found: error
 
@@ -119,7 +120,7 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Prism Player 1.0.${{ github.run_number }}
+          name: Marquee 1.0.${{ github.run_number }}
           make_latest: true
           body_path: ${{ runner.temp }}/release-body.md
           files: dist/*.apk

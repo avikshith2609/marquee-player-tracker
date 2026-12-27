@@ -35,6 +35,14 @@
     <string name="tracker_no_date">No date yet</string>
     <string name="tracker_marked">%1$s %2$s marked watched</string>
     <string name="tracker_undo">Undo</string>
+    <!-- "Severance S1 E7 is marked watched" -->
+    <string name="tracker_finished">%1$s is marked watched</string>
+    <plurals name="tracker_finished_many">
+        <item quantity="one">%1$d marked watched</item>
+        <item quantity="other">%1$d marked watched: %2$s and more</item>
+    </plurals>
+    <string name="pref_tracker_marks">Mark what you finish as watched</string>
+    <string name="pref_tracker_marks_summary">An episode or movie played to its end (or its credits) is ticked off in your library. The library page says so, with an Undo.</string>
     <plurals name="tracker_left">
         <item quantity="one">%d episode left</item>
         <item quantity="other">%d episodes left</item>
@@ -49,7 +57,7 @@
     </plurals>
 
     <!-- Empty -->
-    <string name="tracker_empty_library">Your shows and movies will be here. Bring them in from Sofa Time or a Prism Player export, or find something in Search.</string>
+    <string name="tracker_empty_library">Your shows and movies will be here. Bring them in from Sofa Time or a Marquee export, or find something in Search.</string>
     <string name="tracker_empty_watching">Nothing being watched. Tick off an episode of a show and it appears here.</string>
     <string name="tracker_empty_upcoming">No new episodes announced for your shows.</string>
     <string name="tracker_empty_watchlist">No shows on your watchlist. Add some from Search.</string>
@@ -139,7 +147,7 @@
         <item quantity="one">%d title you’d already watched was still on the watchlist: it’s been taken off.</item>
         <item quantity="other">%d titles you’d already watched were still on the watchlist: they’ve been taken off.</item>
     </plurals>
-    <string name="tracker_import_unknown">It isn’t a Sofa Time or Prism Player export (a zip with the library in it).</string>
+    <string name="tracker_import_unknown">It isn’t a Sofa Time or Marquee export (a zip with the library in it).</string>
     <string name="tracker_import_failed">Couldn’t import that file</string>
     <plurals name="tracker_exported">
         <item quantity="one">%d title exported</item>

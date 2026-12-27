@@ -39,7 +39,9 @@ public final class Updater {
     private static final String LATEST = "https://api.github.com/repos/avikshith2609/prism-player/releases/latest";
     /** The repository's name before it was renamed (GitHub redirects it; it's asked if the new one isn't found). */
     private static final String LATEST_OLD = "https://api.github.com/repos/avikshith2609/NCP-Nuvio-Companion-Player-/releases/latest";
-    private static final String ASSET = "PrismPlayer.apk";
+    /** The release's file; the second is its name from before the app was called Marquee (installs from then ask for it). */
+    private static final String ASSET = "Marquee.apk";
+    private static final String ASSET_OLD = "PrismPlayer.apk";
     static final String KEY_AUTO = "updateAuto";
     private static final String KEY_CHECKED = "updateChecked";
     private static final String KEY_DISMISSED = "updateDismissed";
@@ -135,7 +137,7 @@ public final class Updater {
     private static Release latest(String url) {
         final Request request = new Request.Builder().url(url)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "PrismPlayer/" + BuildConfig.VERSION_NAME)
+                .header("User-Agent", "Marquee/" + BuildConfig.VERSION_NAME)
                 .build();
         try (Response response = CLIENT.newCall(request).execute()) {
             final ResponseBody body = response.body();
@@ -151,7 +153,8 @@ public final class Updater {
             final JSONArray assets = json.optJSONArray("assets");
             for (int i = 0; assets != null && i < assets.length(); i++) {
                 final JSONObject asset = assets.optJSONObject(i);
-                if (asset != null && ASSET.equals(asset.optString("name"))) {
+                final String name = asset == null ? null : asset.optString("name");
+                if (ASSET.equals(name) || (apk == null && ASSET_OLD.equals(name))) {
                     apk = asset.optString("browser_download_url");
                 }
             }
@@ -200,14 +203,14 @@ public final class Updater {
         progress.setTextSize(15);
         progress.setText(activity.getString(R.string.update_downloading, 0));
         final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("Prism Player 1.0." + release.number)
+                .setTitle("Marquee 1.0." + release.number)
                 .setView(progress)
                 .setCancelable(false)
                 .show();
         final Handler main = new Handler(Looper.getMainLooper());
         new Thread(() -> {
             final File folder = new File(activity.getCacheDir(), "updates");
-            final File file = new File(folder, "PrismPlayer-1.0." + release.number + ".apk");
+            final File file = new File(folder, "Marquee-1.0." + release.number + ".apk");
             boolean done = false;
             try {
                 folder.mkdirs();

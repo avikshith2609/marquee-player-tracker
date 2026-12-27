@@ -1,12 +1,12 @@
 name: Feature request
-description: An idea for Prism Player
+description: An idea for Marquee
 labels: ["enhancement"]
 body:
   - type: textarea
     id: idea
     attributes:
       label: The idea
-      description: What you'd like Prism Player to do, and when you'd use it.
+      description: What you'd like Marquee to do, and when you'd use it.
     validations:
       required: true
   - type: textarea

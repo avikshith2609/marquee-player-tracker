@@ -70,6 +70,7 @@ class Prefs {
     private static final String PREF_KEY_SKIP_ONLINE = "skipOnline";
     private static final String PREF_KEY_SKIP_UNDO = "skipUndo";
     private static final String PREF_KEY_SKIP_MARKS = "skipMarks";
+    private static final String PREF_KEY_TRACKER_MARKS = "trackerMarks";
     private static final String PREF_KEY_PLAY_NEXT = "playNext";
     private static final String PREF_KEY_RESUME = "resumeMode";
     private static final String PREF_KEY_PICTURE = "pictureAdjust";
@@ -186,6 +187,8 @@ class Prefs {
     public String skipUndo = SKIP_UNDO_ALL;
     /** Intros, recaps and credits drawn on the time bar. */
     public boolean skipMarks = true;
+    /** A video played to its end is marked watched in the tracker. */
+    public boolean trackerMarks = true;
     /** In a playlist, the next video starts when one ends. */
     public boolean playNext = true;
     /** A video started before: "ask", "resume" or "start" (over). */
@@ -372,6 +375,7 @@ class Prefs {
         skipOnline = mSharedPreferences.getBoolean(PREF_KEY_SKIP_ONLINE, skipOnline);
         skipUndo = mSharedPreferences.getString(PREF_KEY_SKIP_UNDO, skipUndo);
         skipMarks = mSharedPreferences.getBoolean(PREF_KEY_SKIP_MARKS, skipMarks);
+        trackerMarks = mSharedPreferences.getBoolean(PREF_KEY_TRACKER_MARKS, trackerMarks);
         playNext = mSharedPreferences.getBoolean(PREF_KEY_PLAY_NEXT, playNext);
         resumeMode = mSharedPreferences.getString(PREF_KEY_RESUME, "ask");
         picture = com.brouken.player.picture.PictureAdjustments.parse(mSharedPreferences.getString(PREF_KEY_PICTURE, ""));

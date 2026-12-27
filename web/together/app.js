@@ -223,7 +223,7 @@ function updateStatus() {
   $('status').textContent = parts.join('  ·  ');
   const title = room.session ? sessionTitle(room.session) : '';
   $('title').textContent = title || 'Watch together';
-  document.title = title ? `${title} · Watch together` : 'Watch together · Prism Player';
+  document.title = title ? `${title} · Watch together` : 'Watch together · Marquee';
 }
 
 /** The room says what to play: open it, and say plainly if it cannot be played here. */
@@ -260,13 +260,13 @@ function onPlayerNote(kind, detail) {
   if (kind === 'no-sound') {
     const what = detail ? ` (${detail})` : '';
     const where = isApple ? 'Chrome or Edge' : 'Safari, or Edge on Windows,';
-    showNote(`No sound: this browser can't play this video's audio${what}. ${where} may; so does Prism Player on Android.`);
+    showNote(`No sound: this browser can't play this video's audio${what}. ${where} may; so does Marquee on Android.`);
   } else if (kind === 'stopped') {
     showNote(`The video stopped loading: ${detail}`);
   }
 }
 
-const ELSEWHERE = 'Prism Player on Android plays it.';
+const ELSEWHERE = 'Marquee on Android plays it.';
 
 function explain(reason, detail, hadHeaders) {
   const where = isApple ? 'Chrome or Edge on a computer can usually open it; ' : '';

@@ -1,4 +1,6 @@
 ### What's new
+- **Prism Player is now Marquee,** with a new icon: a cinema ticket with a prism for a play button. It installs over Prism Player as any update does, and your library, settings and keys stay.
+- **What you finish is marked watched by itself:** an episode or movie played to its end, or to its credits, is ticked off in your library. The library page tells you, with an *Undo*. It works when the app that opened it says which title it is, or when its name finds one in your library; *Settings → Mark what you finish as watched* turns it off.
 - **Skip intro, +10 s and the time bar no longer start some videos over:** Matroska files without a usable index (some streams from Nuvio or Stremio) couldn't be sought in, so every jump went back to 0:00. Prism Player now finds the place in such a file itself, so skipping, double taps, the time bar and resuming work in them too. In the few videos that really can't be sought in, the Skip button isn't offered and a double tap does nothing, instead of starting over.
 - **The glass no longer slips out of its frame:** pulling a list past its top or bottom left the bars' and buttons' glass drawn below their outlines.
 - **Pictures left clear:** a show's name, episode and tick are under its picture, not over it; the same on the Files page and for trailers.
