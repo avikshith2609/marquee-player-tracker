@@ -607,6 +607,10 @@
     <string name="upscale_reason_screen">Not for this video: the screen isn\'t much bigger than the picture.</string>
     <string name="upscale_reason_slow">Off for this video: this device couldn\'t keep up at this size.</string>
     <string name="media_info_upscaled">AI ×2: %1$s</string>
+    <string name="media_info_upscaled_twice">AI ×4: %1$s</string>
+    <string name="upscale_status_twice">%1$s, twice</string>
+    <string name="upscale_compare">Show before and after</string>
+    <string name="upscale_compare_detail">Left half: the video as it is. Right half: upscaled</string>
     <string name="upscale_failed">Upscaling didn\'t work on this device: playing without it</string>
     <string name="upscale_reason_failed">Off: the GPU couldn\'t run it (turn Automatic on again to retry).</string>
     <string name="upscale_eased">Upscaling set to Standard: High was too much for this device</string>
