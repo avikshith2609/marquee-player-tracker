@@ -45,6 +45,8 @@ class SubtitleTracksTest {
 
     /** The id of the subtitle the player shows, or null. */
     private fun shown(vararg subtitles: TrackGroup): String? {
+        // (as the player does when its parameters are set)
+        selector.onParametersActivated(selector.parameters)
         val result = selector.selectTracks(arrayOf(renderer(C.TRACK_TYPE_AUDIO), renderer(C.TRACK_TYPE_TEXT)),
             TrackGroupArray(audio, *subtitles), MediaSource.MediaPeriodId(Any()), Timeline.EMPTY)
         return result.selections[1]?.selectedFormat?.id
@@ -92,7 +94,7 @@ class SubtitleTracksTest {
         val fresh = selector.parameters
         selector.setParameters(SubtitleTracks.asCaptions(fresh, false, Locale.US))
         assertNull("captions are off", shown(english, text("es", "es")))
-        selector.setParameters(SubtitleTracks.asCaptions(fresh, true, Locale("es")))
+        selector.setParameters(SubtitleTracks.asCaptions(fresh, true, Locale.forLanguageTag("es")))
         assertEquals("captions are on, in Spanish", "es", shown(text("en", "en"), text("es", "es")))
         selector.setParameters(SubtitleTracks.asCaptions(fresh, true, null))
         assertEquals("en", shown(english))
