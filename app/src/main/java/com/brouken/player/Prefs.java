@@ -945,7 +945,17 @@ class Prefs {
     }
 
     public void forgetUpscaleSlow() {
-        mSharedPreferences.edit().remove(PREF_KEY_UPSCALE_SLOW + "film").remove(PREF_KEY_UPSCALE_SLOW + "anime").apply();
+        mSharedPreferences.edit().remove(PREF_KEY_UPSCALE_SLOW + "film").remove(PREF_KEY_UPSCALE_SLOW + "anime")
+                .remove(PREF_KEY_UPSCALE_SLOW + "twice").apply();
+    }
+
+    /** Small pictures go through the upscaler twice, unless this device couldn't keep up with that. */
+    public boolean upscaleTwice() {
+        return !mSharedPreferences.getBoolean(PREF_KEY_UPSCALE_SLOW + "twice", false);
+    }
+
+    public void setUpscaleTwiceSlow() {
+        mSharedPreferences.edit().putBoolean(PREF_KEY_UPSCALE_SLOW + "twice", true).apply();
     }
 
 }

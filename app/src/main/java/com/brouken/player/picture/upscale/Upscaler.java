@@ -28,7 +28,7 @@ import java.util.Map;
  * AI upscaling, on the GPU, as one of Media3's video effects: FSRCNNX (igv, LGPL-3.0) for films and
  * series, Anime4K (bloc97, MIT) for anime. Both are small neural networks written as mpv user shaders;
  * their files ship unchanged in assets/upscale and run here through {@link UpscalePlan}. Each doubles the
- * picture's size; Media3 then scales the result to the screen.
+ * picture's size, a small picture twice over; Media3 then scales the result to the screen.
  *
  * <p>SDR and HDR10/HLG (coded to PQ for the networks). Not Dolby Vision: the player keeps it away.
  */
@@ -55,11 +55,16 @@ public final class Upscaler {
         public volatile long frames;
         public volatile Model model;
         public volatile Quality quality;
+        /** The picture is small and goes through the network twice. */
+        public volatile boolean twice;
+        /** Set from outside: the left half shows the picture as it came. */
+        public volatile boolean compare;
         /** The program writing these (an old one, released after a change, leaves them alone). */
         volatile Object owner;
 
         public void reset() {
             upscaling = false;
+            twice = false;
             inputWidth = inputHeight = outputWidth = outputHeight = 0;
             gpuMs = -1f;
             frameUs = 0;
@@ -87,6 +92,29 @@ public final class Upscaler {
         return quality == Quality.HIGH ? "FSRCNNX 16" : "FSRCNNX 8";
     }
 
+    /**
+     * Pictures up to this size (576p) go through the network a second time where the screen is still clearly
+     * bigger than the doubled one: a 360p picture is only 720p after once, and scaling that to a tablet's screen
+     * made it soft again. The second time then costs about what a 1080p picture costs once.
+     */
+    static final int TWICE_PIXELS = 1024 * 576;
+
+    /** The files for the second time: at standard quality, and without cleaning up what's clean by now. */
+    private static List<MpvShader.Pass> again(Context context, Model model) throws IOException {
+        final String[] files = files(model, Quality.STANDARD);
+        return load(context, new String[]{files[files.length - 1]});
+    }
+
+    /** What runs on a picture of this size (each pass still has mpv's rule for whether the screen is big enough). */
+    static List<MpvShader.Pass> chain(List<MpvShader.Pass> passes, List<MpvShader.Pass> again, int width, int height) {
+        if (again == null || (long) width * height > TWICE_PIXELS) {
+            return passes;
+        }
+        final List<MpvShader.Pass> chain = new ArrayList<>(passes);
+        chain.addAll(again);
+        return chain;
+    }
+
     /** mpv's own rule (the shaders' WHEN): worth it only when the screen is clearly bigger. */
     public static float minScale(Model model) {
         return model == Model.ANIME ? 1.2f : 1.3f;
@@ -95,9 +123,13 @@ public final class Upscaler {
     private static final Map<String, List<MpvShader.Pass>> cache = new HashMap<>();
 
     /** The shaders' passes (read once). */
-    public static synchronized List<MpvShader.Pass> load(Context context, Model model, Quality quality) throws IOException {
+    public static List<MpvShader.Pass> load(Context context, Model model, Quality quality) throws IOException {
+        return load(context, files(model, quality));
+    }
+
+    private static synchronized List<MpvShader.Pass> load(Context context, String[] files) throws IOException {
         final List<MpvShader.Pass> passes = new ArrayList<>();
-        for (String file : files(model, quality)) {
+        for (String file : files) {
             List<MpvShader.Pass> parsed = cache.get(file);
             if (parsed == null) {
                 try (InputStream in = context.getAssets().open("upscale/" + file)) {
@@ -118,19 +150,21 @@ public final class Upscaler {
 
     /**
      * The effect. {@code targetWidth} x {@code targetHeight}: the screen the picture fills (mpv's OUTPUT).
+     * {@code twice}: small pictures may go through the network twice.
      *
      * @throws IOException when the shaders can't be read
      */
-    public static GlEffect effect(Context context, Model model, Quality quality, int targetWidth, int targetHeight,
-                                  Stats stats) throws IOException {
+    public static GlEffect effect(Context context, Model model, Quality quality, boolean twice, int targetWidth,
+                                  int targetHeight, Stats stats) throws IOException {
         final List<MpvShader.Pass> passes = load(context.getApplicationContext(), model, quality);
+        final List<MpvShader.Pass> again = twice ? again(context.getApplicationContext(), model) : null;
         final UpscalePlan.Path path = model == Model.ANIME ? UpscalePlan.Path.RGB : UpscalePlan.Path.LUMA;
         return new GlEffect() {
             @Override
             public GlShaderProgram toGlShaderProgram(Context context, boolean useHdr) throws VideoFrameProcessingException {
                 stats.model = model;
                 stats.quality = quality;
-                return new Program(passes, path, useHdr, targetWidth, targetHeight, stats);
+                return new Program(passes, again, path, useHdr, targetWidth, targetHeight, stats);
             }
 
             @Override
@@ -154,6 +188,7 @@ public final class Upscaler {
         final int targetLocation;
         final int outputSizeLocation;
         final int inputSizeLocation;
+        final int compareLocation;
         final int[] samplerLocations;
         final int[] sizeLocations;
         final int[] ptLocations;
@@ -164,6 +199,7 @@ public final class Upscaler {
             targetLocation = GLES20.glGetUniformLocation(program, "ncp_target");
             outputSizeLocation = GLES20.glGetUniformLocation(program, "target_size");
             inputSizeLocation = GLES20.glGetUniformLocation(program, "input_size");
+            compareLocation = GLES20.glGetUniformLocation(program, "ncp_compare");
             final int count = step.binds.size();
             samplerLocations = new int[count];
             sizeLocations = new int[count];
@@ -179,6 +215,8 @@ public final class Upscaler {
 
     private static final class Program extends BaseGlShaderProgram {
         private final List<MpvShader.Pass> passes;
+        /** The passes for the second time, or null. */
+        private final List<MpvShader.Pass> again;
         private final UpscalePlan.Path path;
         private final boolean hdr;
         private final int targetWidth;
@@ -201,10 +239,11 @@ public final class Upscaler {
         private int queryNext;
         private long lastPtsUs = Long.MIN_VALUE;
 
-        Program(List<MpvShader.Pass> passes, UpscalePlan.Path path, boolean hdr, int targetWidth, int targetHeight,
-                Stats stats) {
+        Program(List<MpvShader.Pass> passes, List<MpvShader.Pass> again, UpscalePlan.Path path, boolean hdr,
+                int targetWidth, int targetHeight, Stats stats) {
             super(/* useHighPrecisionColorComponents= */ hdr, /* texturePoolCapacity= */ 1);
             this.passes = passes;
+            this.again = again;
             this.path = path;
             this.hdr = hdr;
             this.targetWidth = targetWidth;
@@ -216,7 +255,8 @@ public final class Upscaler {
         public Size configure(int inputWidth, int inputHeight) throws VideoFrameProcessingException {
             try {
                 releaseFrameObjects();
-                plan = UpscalePlan.build(passes, path, hdr, inputWidth, inputHeight, targetWidth, targetHeight);
+                plan = UpscalePlan.build(chain(passes, again, inputWidth, inputHeight), path, hdr, inputWidth, inputHeight,
+                        targetWidth, targetHeight);
                 Log.i(TAG, (hdr ? "HDR " : "SDR ") + plan.describe());
                 if (vertexShader == 0) {
                     vertexShader = compile(GLES20.GL_VERTEX_SHADER, UpscalePlan.VERTEX);
@@ -267,6 +307,7 @@ public final class Upscaler {
             stats.inputHeight = inputHeight;
             stats.outputWidth = plan.outputWidth;
             stats.outputHeight = plan.outputHeight;
+            stats.twice = plan.twice;
             stats.upscaling = plan.upscales;
             return new Size(plan.outputWidth, plan.outputHeight);
         }
@@ -333,6 +374,7 @@ public final class Upscaler {
                     GLES20.glUniform2f(pass.targetLocation, step.width, step.height);
                     GLES20.glUniform2f(pass.outputSizeLocation, targetWidth, targetHeight);
                     GLES20.glUniform2f(pass.inputSizeLocation, plan.inputWidth, plan.inputHeight);
+                    GLES20.glUniform1i(pass.compareLocation, stats.compare ? 1 : 0);
                     for (int b = 0; b < step.binds.size(); b++) {
                         final UpscalePlan.Bind bind = step.binds.get(b);
                         GLES20.glActiveTexture(GLES20.GL_TEXTURE0 + b);
