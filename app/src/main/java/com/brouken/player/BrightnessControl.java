@@ -50,10 +50,10 @@ class BrightnessControl {
         }
     }
 
-    /** The device's own brightness again. */
-    public void reset() {
-        currentBrightnessLevel = -1;
-        setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+    /** 0 to 30, or -1 for the device's own brightness. */
+    public void setLevel(final int level) {
+        currentBrightnessLevel = level;
+        setScreenBrightness(level < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : levelToBrightness(level));
     }
 
     /** The level closest to the screen's brightness now. */

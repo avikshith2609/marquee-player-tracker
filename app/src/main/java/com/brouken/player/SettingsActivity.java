@@ -260,11 +260,13 @@ public class SettingsActivity extends AppCompatActivity {
             if (preferenceAutoPiP != null) {
                 preferenceAutoPiP.setEnabled(Utils.isPiPSupported(this.getContext()));
             }
-            // A TV has no screen to swipe on, and is always landscape: its portrait ambient lights would never be used
+            // A TV has no screen to swipe on or brighten, and is always landscape: its portrait ambient lights would never be used
             if (Utils.isTvBox(this.getContext())) {
-                final Preference swipeLevels = findPreference("swipeLevels");
-                if (swipeLevels != null) {
-                    swipeLevels.setVisible(false);
+                for (String key : new String[]{"swipeLevels", "hdrBrightness"}) {
+                    final Preference touch = findPreference(key);
+                    if (touch != null) {
+                        touch.setVisible(false);
+                    }
                 }
                 final Preference portraitAll = findPreference(Prefs.ambientOrientationKey(true));
                 if (portraitAll != null) {

@@ -1323,7 +1323,13 @@ public class PlayerActivity extends Activity {
         if (intentReturnResult) {
             Intent intent = new Intent("com.mxtech.intent.result.VIEW");
             intent.putExtra(API_END_BY, playbackFinished ? "playback_completion" : "user");
-            if (!playbackFinished) {
+            if (playbackFinished) {
+                // (from DV Player) The length too: an app that only reads the position (Nuvio) then marks it watched
+                if (player != null && player.getDuration() != C.TIME_UNSET) {
+                    intent.putExtra(API_DURATION, (int) player.getDuration());
+                    intent.putExtra(API_POSITION, (int) player.getDuration());
+                }
+            } else {
                 if (player != null) {
                     long duration = player.getDuration();
                     if (duration != C.TIME_UNSET) {
@@ -1765,6 +1771,9 @@ public class PlayerActivity extends Activity {
         apiBackgroundUrl = null;
         apiClipStartMs = 0;
         apiClipEndMs = -1;
+        // (the last video's: a second one would be told finished as soon as it's closed)
+        intentReturnResult = false;
+        playbackFinished = false;
         mPrefs.setPersistent(true);
     }
 
@@ -1861,7 +1870,13 @@ public class PlayerActivity extends Activity {
             mPrefs.loadUserPreferences();
             if (oldSwipe && !mPrefs.swipeBrightnessVolume) {
                 // (the brightness set by swiping goes: the device's own again)
-                mBrightnessControl.reset();
+                brightnessBeforeHdr = -1;
+                if (!brightForHdr) {
+                    mBrightnessControl.setLevel(-1);
+                }
+            }
+            if (!mPrefs.hdrBrightness) {
+                brightenForHdr(false);
             }
             updateSubtitleStyle(this);
             if (ambientView != null) {
@@ -1964,10 +1979,12 @@ public class PlayerActivity extends Activity {
         final ExtractorsFactory baseExtractorsFactory = new DoviConvertingExtractorsFactory(
                 new com.brouken.player.mkv.UnindexedMatroskaFactory(defaultExtractorsFactory), doviMode);
         // Subtitle AutoSync (from Nuvio) also uses the video's built-in subtitles seen while playing
-        final ExtractorsFactory extractorsFactory = autoSyncMediaPossible()
+        // Last, what the link returned when it's no media file: a playlist without extension (played again as
+        // HLS or DASH, see maybePlayAsPlaylist) or a web page
+        final ExtractorsFactory extractorsFactory = new ContentSniffingExtractorsFactory(autoSyncMediaPossible()
                 ? com.brouken.player.autosync.SubtitleAutoSync.observeEmbeddedSubtitles(baseExtractorsFactory,
                         mPrefs.mediaUri.toString())
-                : baseExtractorsFactory;
+                : baseExtractorsFactory);
         MediaCodecUtil.setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
         // Headphone virtual surround: an audio processor in the audio sink
         unregisterAudioDeviceCallback();
@@ -1980,8 +1997,10 @@ public class PlayerActivity extends Activity {
             // Prefer the multichannel tracks even without a spatializer: they are rendered here
             trackSelector.setParameters(trackSelector.buildUponParameters()
                     .setConstrainAudioChannelCountToDeviceCapabilities(false));
-            registerAudioDeviceCallback();
         }
+        // (surround sound is mixed to stereo for the built-in speakers: set up again when the output changes)
+        speakersAtStart = AudioRoutes.isBuiltInSpeakerRoute(this);
+        registerAudioDeviceCallback();
         buttonVirtualSurround.setVisibility(virtualSurround != null ? View.VISIBLE : View.GONE);
         updateButtonVirtualSurround();
         // DoviRenderersFactory: use the Dolby Vision decoder for Dolby Vision content even when it
@@ -2119,6 +2138,15 @@ public class PlayerActivity extends Activity {
 
         if (mPrefs.dvDiagnostics) {
             player.addAnalyticsListener(new DoviDiagnostics());
+        }
+        if (!isTvBox) {
+            player.addAnalyticsListener(new AnalyticsListener() {
+                @Override
+                public void onVideoInputFormatChanged(@NonNull EventTime eventTime, @NonNull Format format,
+                                                      @Nullable androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
+                    brightenForHdr(isHdrVideo(format));
+                }
+            });
         }
 
         youTubeOverlay.player(player);
@@ -2312,7 +2340,7 @@ public class PlayerActivity extends Activity {
 
     private void savePlayer() {
         if (player != null) {
-            mPrefs.updateBrightness(mBrightnessControl.currentBrightnessLevel);
+            mPrefs.updateBrightness(brightForHdr ? brightnessBeforeHdr : mBrightnessControl.currentBrightnessLevel);
             mPrefs.updateOrientation();
 
             if (haveMedia) {
@@ -2341,6 +2369,7 @@ public class PlayerActivity extends Activity {
         }
         playerView.removeCallbacks(watchdog);
         playerView.removeCallbacks(sleepTick);
+        playerView.removeCallbacks(audioRouteCheck);
         AudioEffects.release();
         rememberSubtitle();
 
@@ -4808,7 +4837,41 @@ public class PlayerActivity extends Activity {
         }
     }
 
+    /** The sound came out of the built-in speakers when the player was set up. */
+    private boolean speakersAtStart;
+
+    /**
+     * (From DV Player.) Surround sound that started on the built-in speakers is mixed to stereo, and on other
+     * outputs keeps every channel. When the output changes meanwhile, the player is set up again where it is: for
+     * the speakers, to have the dialogue in the middle; for headphones only with virtual surround, which needs
+     * every channel. While paused, it waits for play.
+     */
+    private final Runnable audioRouteCheck = this::checkAudioRoute;
+
+    private void checkAudioRoute() {
+        if (player == null || !alive || !player.getPlayWhenReady()) {
+            return;
+        }
+        final boolean speakers = AudioRoutes.isBuiltInSpeakerRoute(this);
+        if (speakers == speakersAtStart) {
+            return;
+        }
+        final Format audio = player.getAudioFormat();
+        if (audio == null) {
+            return;
+        }
+        speakersAtStart = speakers;
+        if (audio.channelCount <= 2 || (!speakers && virtualSurround == null)) {
+            return;
+        }
+        releasePlayer();
+        initializePlayer();
+    }
+
     private void onAudioDevicesChanged() {
+        // (the sound follows the new output a moment later)
+        playerView.removeCallbacks(audioRouteCheck);
+        playerView.postDelayed(audioRouteCheck, 700);
         if (virtualSurround == null) {
             return;
         }
@@ -4886,6 +4949,37 @@ public class PlayerActivity extends Activity {
      */
     /** The audio goes out undecoded (HDMI passthrough to a TV, soundbar or receiver). */
     private boolean audioPassthrough;
+
+    /** Near the top (28 of 30). */
+    private static final int HDR_BRIGHTNESS = 28;
+    private boolean brightForHdr;
+    /** The brightness set by swiping before that, or -1 for the device's own. */
+    private int brightnessBeforeHdr = -1;
+
+    /**
+     * (From DV Player.) With "Brighter for HDR" on, HDR video starts near the screen's full brightness, and other
+     * video has what it had. Once for a video: what's set by hand after that stays.
+     */
+    private void brightenForHdr(boolean hdr) {
+        final boolean bright = hdr && mPrefs.hdrBrightness;
+        if (mBrightnessControl == null || bright == brightForHdr) {
+            return;
+        }
+        brightForHdr = bright;
+        if (bright) {
+            brightnessBeforeHdr = mBrightnessControl.currentBrightnessLevel;
+            mBrightnessControl.setLevel(HDR_BRIGHTNESS);
+        } else {
+            mBrightnessControl.setLevel(brightnessBeforeHdr);
+        }
+    }
+
+    /** Dolby Vision, HDR10+, HDR10 or HLG. */
+    private static boolean isHdrVideo(Format format) {
+        return MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType) || DoviConvertingExtractorsFactory.isHdr10PlusFormat(format)
+                || format.colorInfo != null && (format.colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084
+                || format.colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG);
+    }
 
     private class DoviDiagnostics implements AnalyticsListener {
         @Override
@@ -5171,6 +5265,11 @@ public class PlayerActivity extends Activity {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+            if (playWhenReady) {
+                // (headphones pulled out: the video paused, and plays on through the speakers)
+                playerView.removeCallbacks(audioRouteCheck);
+                playerView.postDelayed(audioRouteCheck, 100);
+            }
             if (playWhenReady && reloadSelectId != null) {
                 applyReload();
             }
@@ -5192,6 +5291,8 @@ public class PlayerActivity extends Activity {
             playerView.postDelayed(widgetFrame, isPlaying ? 1500 : 300);
             resetUpscalePace();
             if (isPlaying) {
+                // (sought back into it after its end)
+                playbackFinished = false;
                 // Played (the play button, or the choice itself): the question is answered
                 hideResumeChoice();
             }
@@ -5371,6 +5472,9 @@ public class PlayerActivity extends Activity {
             if (error instanceof ExoPlaybackException) {
                 final ExoPlaybackException exoPlaybackException = (ExoPlaybackException) error;
                 if (exoPlaybackException.type == ExoPlaybackException.TYPE_SOURCE) {
+                    if (maybePlayAsPlaylist(exoPlaybackException)) {
+                        return;
+                    }
                     // The file or stream could not be read: say why instead of stopping silently
                     releasePlayer(false);
                     if (controllerVisible && controllerVisibleFully) {
@@ -5393,6 +5497,37 @@ public class PlayerActivity extends Activity {
                 }
             }
         }
+    }
+
+    /**
+     * The link returned an HLS, DASH or SmoothStreaming playlist although neither its address nor its type said
+     * so (an add-on's link without extension, sent as a video): opened again as that, from the same position.
+     */
+    private boolean maybePlayAsPlaylist(ExoPlaybackException error) {
+        final ContentSniffingExtractorsFactory.UnexpectedContentException content = unexpectedContent(error);
+        if (content == null || content.mimeType == null || mPrefs.mediaUri == null || content.mimeType.equals(mPrefs.mediaType)) {
+            return false;
+        }
+        mPrefs.updateMediaType(content.mimeType);
+        playerView.post(() -> {
+            restorePlayState = true;
+            releasePlayer(false);
+            // (whether to resume wasn't asked yet)
+            resumeSettledUri = null;
+            initializePlayer();
+        });
+        return true;
+    }
+
+    @Nullable
+    private static ContentSniffingExtractorsFactory.UnexpectedContentException unexpectedContent(Throwable error) {
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (cause instanceof ContentSniffingExtractorsFactory.UnexpectedContentException) {
+                return (ContentSniffingExtractorsFactory.UnexpectedContentException) cause;
+            }
+        }
+        return null;
     }
 
     /** The GPU couldn't run the upscaler (this session): the video plays again without it. */
@@ -5851,6 +5986,10 @@ public class PlayerActivity extends Activity {
 
     /** What went wrong, in a sentence anyone can act on (Just+ Player's plain-language report). */
     private String errorAdvice(ExoPlaybackException error) {
+        final ContentSniffingExtractorsFactory.UnexpectedContentException content = unexpectedContent(error);
+        if (content != null && content.mimeType == null) {
+            return getString(R.string.error_advice_not_a_video);
+        }
         switch (error.errorCode) {
             case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:
             case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT:

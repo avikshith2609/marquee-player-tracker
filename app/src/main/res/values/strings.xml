@@ -183,6 +183,8 @@
     <string name="skipped_preview">Preview skipped</string>
     <string name="pref_swipe_brightness_volume">Swipe for brightness and volume</string>
     <string name="pref_swipe_brightness_volume_summary">Swipe up or down on the left side for brightness, on the right side for volume. When off, the device\'s own brightness and volume are used.</string>
+    <string name="pref_hdr_brightness">Brighter for HDR</string>
+    <string name="pref_hdr_brightness_summary">HDR and Dolby Vision videos start near the screen\'s full brightness; other videos keep the device\'s own.</string>
     <string name="skipping_intro">Skipping intro</string>
     <string name="skipping_recap">Skipping recap</string>
     <string name="skipping_credits">Skipping credits</string>
@@ -429,6 +431,7 @@
     <string name="error_advice_server">The server refused the video. The link may have expired: open it again from the app it came from.</string>
     <string name="error_advice_file">The file isn\'t there any more, or can\'t be read.</string>
     <string name="error_advice_format">The file is damaged, or not in a format a video player can read.</string>
+    <string name="error_advice_not_a_video">The link didn\'t lead to a video but to a page or a text. It may have expired: open it again from the app it came from.</string>
     <string name="error_advice_decoder">This device can\'t decode this video (its format or resolution is beyond it). Another release of it may play.</string>
     <string name="error_advice_audio">The sound couldn\'t start. If the sound goes to a receiver, try turning pass-through off.</string>
     <string name="error_advice_live">The live stream moved on. Play again to catch up.</string>
