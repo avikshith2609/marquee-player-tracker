@@ -168,6 +168,8 @@ class Prefs {
     public boolean convertDV7ToP81 = false;
     public boolean convertDVToHdr10Plus = false;
     public boolean dvDiagnostics = false;
+    /** HDR video starts near the screen's full brightness. */
+    public boolean hdrBrightness = false;
     public boolean mediaInfo = true;
     /** Subtitle size, relative to the size from the system caption settings (1 = 100%). */
     public float subtitleSize = 1f;
@@ -355,6 +357,7 @@ class Prefs {
         convertDV7ToP81 = mSharedPreferences.getBoolean(PREF_KEY_CONVERT_DV7, convertDV7ToP81);
         convertDVToHdr10Plus = mSharedPreferences.getBoolean(PREF_KEY_CONVERT_DV_HDR10PLUS, convertDVToHdr10Plus);
         dvDiagnostics = mSharedPreferences.getBoolean(PREF_KEY_DV_DIAGNOSTICS, dvDiagnostics);
+        hdrBrightness = mSharedPreferences.getBoolean("hdrBrightness", false);
         mediaInfo = mSharedPreferences.getBoolean(PREF_KEY_MEDIA_INFO, mediaInfo);
         subtitleSize = mSharedPreferences.getFloat(PREF_KEY_SUBTITLE_SIZE, subtitleSize);
         subtitlePosition = mSharedPreferences.contains(PREF_KEY_SUBTITLE_POSITION)
@@ -543,6 +546,8 @@ class Prefs {
             }
         }
 
+        mediaType = streamType(mediaType);
+
         if (persistentMode) {
             final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
             if (mediaUri == null)
@@ -554,6 +559,35 @@ class Prefs {
             else
                 sharedPreferencesEditor.putString(PREF_KEY_MEDIA_TYPE, mediaType);
             sharedPreferencesEditor.apply();
+        }
+    }
+
+    /** What the video turned out to be while opening it (a playlist without extension). */
+    public void updateMediaType(final String type) {
+        mediaType = type;
+        if (persistentMode) {
+            mSharedPreferences.edit().putString(PREF_KEY_MEDIA_TYPE, type).apply();
+        }
+    }
+
+    /**
+     * (From DV Player.) The types apps give HLS and DASH links, as the player knows them: under another name
+     * ("application/vnd.apple.mpegurl") it would read the link as a plain file.
+     */
+    @androidx.annotation.Nullable
+    static String streamType(@androidx.annotation.Nullable final String type) {
+        if (type == null) {
+            return null;
+        }
+        final int end = type.indexOf(';');
+        switch ((end >= 0 ? type.substring(0, end) : type).trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "application/x-mpegurl":
+            case "application/vnd.apple.mpegurl":
+                return androidx.media3.common.MimeTypes.APPLICATION_M3U8;
+            case "application/dash+xml":
+                return androidx.media3.common.MimeTypes.APPLICATION_MPD;
+            default:
+                return type;
         }
     }
 

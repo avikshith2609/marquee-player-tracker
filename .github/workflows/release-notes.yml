@@ -42,6 +42,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
-          commit=$(git rev-list -n 1 "$tag")
-          sh .github/scripts/release-body.sh "${tag#v}" "$commit" > "$RUNNER_TEMP/release-body.md"
+          previous=$(git describe --tags --abbrev=0 "$tag^" 2>/dev/null || true)
+          sh .github/scripts/release-body.sh "${tag#v}" "$previous" > "$RUNNER_TEMP/release-body.md"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/release-body.md"

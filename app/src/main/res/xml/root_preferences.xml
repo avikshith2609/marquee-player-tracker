@@ -75,6 +75,12 @@
             app:title="@string/pref_swipe_brightness_volume" />
 
         <SwitchPreferenceCompat
+            app:key="hdrBrightness"
+            app:defaultValue="false"
+            app:summary="@string/pref_hdr_brightness_summary"
+            app:title="@string/pref_hdr_brightness" />
+
+        <SwitchPreferenceCompat
             app:key="skipSilence"
             app:defaultValue="false"
             app:summaryOn="@string/pref_skip_silence_on"

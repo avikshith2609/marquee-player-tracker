@@ -207,6 +207,7 @@ Marquee installs next to Just Player, it does not replace it. On the home screen
 Start a video, tap the screen and **long press** the ⚙️ gear icon at the bottom right. At the end of the list:
 - **Convert Dolby Vision profile 7 to 8.1**: enabled by default on devices that support profile 8 but not profile 7. The device capabilities are shown below it.
 - **Convert Dolby Vision to HDR10+ (experimental)**: enabled by default on devices with HDR10+ but without Dolby Vision; takes precedence over the profile 8.1 conversion.
+- **Brighter for HDR** (off by default; from DV Player): HDR and Dolby Vision videos start near the screen's full brightness, other videos keep the device's own.
 - **Show media info with the controls** (on by default): see [Media info](#media-info).
 - **Virtual surround for headphones**: see [Audio](#71-virtual-surround-for-headphones).
 - **Dolby Vision diagnostics**: when enabled, every pause of a Dolby Vision video shows the decoder in use, the mode (Dolby Vision, HDR10+ or HDR10) and how many RPUs were converted.
