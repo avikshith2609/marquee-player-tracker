@@ -1114,8 +1114,12 @@ public class PlayerActivity extends Activity {
         }
     };
 
+    /** When the last frame was handed to the screen (System.nanoTime). */
+    private volatile long lastFrameShownAt;
+
     /** (playback thread) */
     private void onVideoFrameShown(long presentationTimeUs, long releaseTimeNs) {
+        lastFrameShownAt = System.nanoTime();
         // The glass copies the video from when its frame is on screen (a frame later, to be sure)
         final GlassBackdrop backdrop = GlassBackdrop.current();
         if (backdrop != null && !backdrop.isVideoShown()) {
@@ -2366,6 +2370,7 @@ public class PlayerActivity extends Activity {
             savePlayer();
         }
         playerView.removeCallbacks(watchdog);
+        playerView.removeCallbacks(redrawPaused);
         playerView.removeCallbacks(sleepTick);
         playerView.removeCallbacks(audioRouteCheck);
         AudioEffects.release();
@@ -2662,6 +2667,7 @@ public class PlayerActivity extends Activity {
     private int watchStallRetries;
     private long watchFrozenSince;
     private long watchLastFrames = -1;
+    private int watchStuck;
     @Nullable
     private Uri unplayableReportedUri;
 
@@ -2671,12 +2677,42 @@ public class PlayerActivity extends Activity {
         watchStallRetries = 0;
         watchFrozenSince = 0;
         watchLastFrames = -1;
+        watchStuck = 0;
+    }
+
+    /**
+     * The player's own thread waits and never goes on (see EffectsTurn; Media3 can also get there by itself,
+     * when a stream changes size just as the effects change): nothing asked of it works then, not even a jump.
+     */
+    private boolean playbackStuck() {
+        final Thread thread = player.getPlaybackLooper().getThread();
+        boolean waits = effectsActive && thread.getState() == Thread.State.WAITING
+                && System.nanoTime() - lastFrameShownAt > 1_500_000_000L;
+        if (waits) {
+            // (not just idle, waiting for something to do)
+            for (StackTraceElement call : thread.getStackTrace()) {
+                waits &= !"android.os.MessageQueue".equals(call.getClassName());
+            }
+        }
+        watchStuck = waits ? watchStuck + 1 : 0;
+        if (watchStuck < 3) {
+            return false;
+        }
+        Log.w("Picture", "the playback thread is stuck");
+        // (or it couldn't let go of the screen either)
+        thread.interrupt();
+        return true;
     }
 
     private final Runnable watchdog = new Runnable() {
         @Override
         public void run() {
             if (player == null) {
+                return;
+            }
+            if (playbackStuck()) {
+                // (opened again at the same spot; this starts again with it)
+                reloadForPicture();
                 return;
             }
             final long now = android.os.SystemClock.elapsedRealtime();
@@ -5288,6 +5324,13 @@ public class PlayerActivity extends Activity {
                                             @NonNull Player.PositionInfo newPosition, int reason) {
             // (frames are late just after a jump, upscaled or not)
             resetUpscalePace();
+        }
+
+        @Override
+        public void onSurfaceSizeChanged(int width, int height) {
+            if (width > 0 && height > 0) {
+                redrawPausedSoon();
+            }
         }
 
         @Override
@@ -8177,6 +8220,9 @@ public class PlayerActivity extends Activity {
 
     /** The effects pipeline is in use for this player (set before it loaded). */
     private boolean effectsActive;
+    /** One change of the effects at a time (Media3 locks up on a second one before the first is in). */
+    private final com.brouken.player.picture.EffectsTurn effectsTurn =
+            new com.brouken.player.picture.EffectsTurn(this::runOnUiThread, this::applyVideoEffects);
     /** What the effects in use are (upscaler, its network and quality, adjustments), to tell a change. */
     @Nullable
     private String effectsSignature;
@@ -8506,6 +8552,7 @@ public class PlayerActivity extends Activity {
         effectsActive = false;
         effectsChecked = false;
         effectsSignature = null;
+        effectsTurn.reset();
         upscaleNewVideo();
         upscaleStats.reset();
         resetUpscalePace();
@@ -8518,7 +8565,7 @@ public class PlayerActivity extends Activity {
             return;
         }
         try {
-            player.setVideoEffects(effects);
+            player.setVideoEffects(effectsTurn.give(effects));
             effectsActive = true;
             effectsSignature = nextSignature;
         } catch (RuntimeException e) {
@@ -8569,15 +8616,63 @@ public class PlayerActivity extends Activity {
     }
 
     private void setEffects(List<androidx.media3.common.Effect> effects) {
+        if (!effectsTurn.mayChange()) {
+            // (applyVideoEffects again when the last change is in)
+            return;
+        }
         try {
-            player.setVideoEffects(effects);
+            player.setVideoEffects(effectsTurn.give(effects));
             effectsSignature = nextSignature;
+            redrawPausedSoon();
             upscaleStats.reset();
             resetUpscalePace();
         } catch (RuntimeException e) {
             android.util.Log.w("Picture", "effects", e);
         }
     }
+
+    /** When something changed that the frame on screen, paused, doesn't show yet. */
+    private long redrawPausedFrom;
+
+    /** Paused with effects: the frame is drawn again, for the effects now set and the size it now has. */
+    private void redrawPausedSoon() {
+        if (player == null || !effectsActive) {
+            return;
+        }
+        redrawPausedFrom = System.nanoTime();
+        playerView.removeCallbacks(redrawPaused);
+        playerView.postDelayed(redrawPaused, 120);
+    }
+
+    /**
+     * Media3 draws a frame once, at the size the screen had then: turned while paused, the picture stayed in
+     * a corner at its old size, and new effects waited for it to play. Its own spot is sought to instead
+     * (which also lets the new effects in).
+     */
+    private final Runnable redrawPaused = new Runnable() {
+        @Override
+        public void run() {
+            if (player == null || !effectsActive || !player.isCurrentMediaItemSeekable()
+                    || (player.getPlayWhenReady()
+                            && player.getPlaybackSuppressionReason() == Player.PLAYBACK_SUPPRESSION_REASON_NONE)) {
+                // (playing, the next frame does it)
+                return;
+            }
+            if (player.getPlaybackState() == Player.STATE_BUFFERING || isScrubbing) {
+                playerView.postDelayed(this, 120);
+                return;
+            }
+            if (player.getPlaybackState() != Player.STATE_READY || (!effectsTurn.isWaiting()
+                    && lastFrameShownAt - (redrawPausedFrom + 100_000_000L) > 0)) {
+                return;
+            }
+            final long shown = shownFramePositionMs();
+            final SeekParameters before = player.getSeekParameters();
+            player.setSeekParameters(SeekParameters.EXACT);
+            player.seekTo(shown != C.TIME_UNSET ? shown : player.getCurrentPosition());
+            player.setSeekParameters(before);
+        }
+    };
 
     /** Something changed (adjustments, upscaling, the network): live when the pipeline is there, else a reload. */
     private void applyVideoEffects() {
@@ -8685,10 +8780,7 @@ public class PlayerActivity extends Activity {
     /** Before and after, side by side: the left half of the picture as it came, the right half upscaled. */
     private void compareUpscaling(boolean on) {
         upscaleStats.compare = on;
-        if (player != null && !player.isPlaying() && effectsActive) {
-            // (paused: the frame on screen is drawn again)
-            setEffects(videoEffects(player.getVideoFormat() != null ? player.getVideoFormat() : knownVideoFormat()));
-        }
+        redrawPausedSoon();
     }
 
     private void setUpscaleMode(String mode) {
