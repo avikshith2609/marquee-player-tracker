@@ -1,3 +1,3 @@
 <!-- Only what changes in the next version, a line or two each: it replaces what was here. Everything the app does is in README.md. -->
-- **AI upscaling does more for small videos:** 576p and less used to be doubled once and then stretched to the screen, which left them soft. They now go through the network twice, up to the screen's size, with a little sharpening. Bigger videos look as they did.
-- **See it for yourself:** the sun button → *Show before and after* splits the picture, with the video as it is on the left and upscaled on the right.
+- **Coming back to a paused video works again:** if the screen turned while a video was paused, the picture could end up small in a corner and then not play any more. It now fits the screen and plays on.
+- **Picture settings show while paused:** upscaling, *Show before and after* and the picture adjustments change the frame on screen right away, instead of only once it plays.
