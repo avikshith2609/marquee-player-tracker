@@ -4633,7 +4633,7 @@ public class PlayerActivity extends Activity {
                             com.brouken.player.info.BitrateMeter.TYPE_VIDEO, positionUs)));
             if (upscaleModelOn != null && upscaleStats.upscaling) {
                 // Upscaled: by which network (the panel under the sun has its time per frame)
-                videoRow = com.brouken.player.info.MediaInfoText.join(videoRow, getString(R.string.media_info_upscaled,
+                videoRow = com.brouken.player.info.MediaInfoText.join(videoRow, getString(upscaleStats.twice ? R.string.media_info_upscaled_twice : R.string.media_info_upscaled,
                         com.brouken.player.picture.upscale.Upscaler.name(upscaleModelOn, upscaleQualityOn != null
                                 ? upscaleQualityOn : com.brouken.player.picture.upscale.Upscaler.Quality.STANDARD)));
             }
@@ -8227,6 +8227,7 @@ public class PlayerActivity extends Activity {
         japaneseAudio = false;
         upscaleEased = false;
         upscaleTooSlow = false;
+        upscaleStats.compare = false;
         animeRelease = looksLikeAnimeRelease(mediaReleaseName);
     }
 
@@ -8466,12 +8467,13 @@ public class PlayerActivity extends Activity {
         if (model != null) {
             final com.brouken.player.picture.upscale.Upscaler.Quality quality = upscaleQuality();
             final int[] target = upscaleTarget();
+            final boolean twice = mPrefs.upscaleTwice();
             try {
-                effects.add(com.brouken.player.picture.upscale.Upscaler.effect(this, model, quality, target[0], target[1],
+                effects.add(com.brouken.player.picture.upscale.Upscaler.effect(this, model, quality, twice, target[0], target[1],
                         upscaleStats));
                 upscaleModelOn = model;
                 upscaleQualityOn = quality;
-                signature.append("up:").append(model).append(':').append(quality).append(':').append(target[0]).append('x')
+                signature.append("up:").append(model).append(':').append(quality).append(twice ? ":2:" : ":").append(target[0]).append('x')
                         .append(target[1]).append(';');
             } catch (java.io.IOException | RuntimeException e) {
                 Log.w("Upscaler", "shaders", e);
@@ -8634,7 +8636,10 @@ public class PlayerActivity extends Activity {
             return;
         }
         Log.w("Upscaler", "too slow: " + upscaleStats.gpuMs + " ms of " + budgetMs + ", " + droppedNow + " dropped");
-        if (upscaleQualityOn == com.brouken.player.picture.upscale.Upscaler.Quality.HIGH) {
+        if (upscaleStats.twice) {
+            // A small picture: once instead of twice
+            mPrefs.setUpscaleTwiceSlow();
+        } else if (upscaleQualityOn == com.brouken.player.picture.upscale.Upscaler.Quality.HIGH) {
             // Standard from now on: High only when picked again
             upscaleEased = true;
             mPrefs.setUpscaleQuality("standard");
@@ -8653,8 +8658,9 @@ public class PlayerActivity extends Activity {
         if (upscaleModelOn != null && upscaleStats.upscaling && upscaleStats.inputWidth > 0) {
             final String sizes = getString(R.string.upscale_status_sizes, upscaleStats.inputWidth, upscaleStats.inputHeight,
                     upscaleStats.outputWidth, upscaleStats.outputHeight);
-            final String name = com.brouken.player.picture.upscale.Upscaler.name(upscaleModelOn,
+            final String network = com.brouken.player.picture.upscale.Upscaler.name(upscaleModelOn,
                     upscaleQualityOn != null ? upscaleQualityOn : com.brouken.player.picture.upscale.Upscaler.Quality.STANDARD);
+            final String name = upscaleStats.twice ? getString(R.string.upscale_status_twice, network) : network;
             if (upscaleStats.gpuMs > 0 && upscaleStats.frameUs > 0) {
                 return getString(R.string.upscale_status_timed, name, sizes,
                         String.format(java.util.Locale.ROOT, "%.1f", upscaleStats.gpuMs),
@@ -8674,6 +8680,15 @@ public class PlayerActivity extends Activity {
             return getString(upscaleOffReason);
         }
         return getString(R.string.upscale_reason_screen);
+    }
+
+    /** Before and after, side by side: the left half of the picture as it came, the right half upscaled. */
+    private void compareUpscaling(boolean on) {
+        upscaleStats.compare = on;
+        if (player != null && !player.isPlaying() && effectsActive) {
+            // (paused: the frame on screen is drawn again)
+            setEffects(videoEffects(player.getVideoFormat() != null ? player.getVideoFormat() : knownVideoFormat()));
+        }
     }
 
     private void setUpscaleMode(String mode) {
@@ -8937,6 +8952,10 @@ public class PlayerActivity extends Activity {
         popup.addLiveOption(upscaleModes, getString(R.string.upscale_auto), getString(R.string.upscale_auto_detail),
                 "auto".equals(mPrefs.upscale), () -> setUpscaleMode("auto"));
         popup.addHint(upscaleStatus());
+        if (upscaleModelOn != null && upscaleStats.upscaling) {
+            popup.addToggle(getString(R.string.upscale_compare), getString(R.string.upscale_compare_detail), upscaleStats.compare,
+                    this::compareUpscaling);
+        }
         popup.addAction(getString(R.string.upscale_model_quality), sub(lookLabel, lookPanel, () -> showUpscalePopup(anchor)));
 
         popup.addDivider();

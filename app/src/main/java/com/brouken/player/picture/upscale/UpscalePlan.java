@@ -85,6 +85,8 @@ public final class UpscalePlan {
     public int outputHeight;
     /** Whether any of the shaders' passes run (they don't when the screen isn't much bigger). */
     public boolean upscales;
+    /** The picture went through the network twice (a small one, see {@link Upscaler#TWICE_PIXELS}). */
+    public boolean twice;
 
     private UpscalePlan(int inputWidth, int inputHeight, int targetWidth, int targetHeight) {
         this.inputWidth = inputWidth;
@@ -194,16 +196,30 @@ public final class UpscalePlan {
 
         final Ref main = names.get("MAIN");
         final Ref result = names.get(hookName);
-        final Pending output = new Pending("output", outputBody(path, hdr), null, null);
+        plan.twice = result.value.width > inputWidth * 2;
+        final Pending output = new Pending("output", outputBody(path, hdr, plan.twice), null, null);
         output.bindNames.add("MAIN");
         output.bindRefs.add(main);
         if (path == Path.LUMA) {
             output.bindNames.add("LUMA");
             output.bindRefs.add(result);
+        } else {
+            // (for the comparison; in the other path MAIN is still the picture as it came)
+            output.bindNames.add("ORIGINAL");
+            output.bindRefs.add(new Ref(prepared, "rgba"));
         }
         pending.add(output);
         plan.outputWidth = result.value.width;
         plan.outputHeight = result.value.height;
+        if (plan.twice) {
+            // Four times the size can be more than the screen has: drawn at the screen's size, where it's
+            // sharpened, instead of being scaled down after
+            final float fit = Math.min(targetWidth / (float) plan.outputWidth, targetHeight / (float) plan.outputHeight);
+            if (fit < 1f) {
+                plan.outputWidth = Math.max(2, Math.round(plan.outputWidth * fit / 2f) * 2);
+                plan.outputHeight = Math.max(2, Math.round(plan.outputHeight * fit / 2f) * 2);
+            }
+        }
 
         // Last reader of each texture
         for (int i = 0; i < pending.size(); i++) {
@@ -261,11 +277,36 @@ public final class UpscalePlan {
                 + "}\n";
     }
 
-    private static String outputBody(Path path, boolean hdr) {
-        return "vec4 hook() {\n"
+    /**
+     * The network's result as Media3's frame. {@code sharpen}: a small picture blown up this far still looks soft,
+     * so its brightness is sharpened a little, less where the contrast is high already (as in AMD's CAS).
+     *
+     * <p>While comparing (ncp_compare), the left half is the picture as it came, scaled plainly.
+     */
+    private static String outputBody(Path path, boolean hdr, boolean sharpen) {
+        final String luma = path == Path.LUMA ? "LUMA_tex(p).x" : "dot(MAIN_tex(p).rgb, NCP_LUMA)";
+        return "float ncp_y(vec2 p) { return " + luma + "; }\n"
+                + "vec4 hook() {\n"
                 + "    vec4 picture = MAIN_tex(MAIN_pos);\n"
                 + "    vec3 rgb = picture.rgb;\n"
-                + (path == Path.LUMA ? "    rgb += vec3(LUMA_tex(LUMA_pos).x - picture.a);\n" : "")
+                + "    if (ncp_compare == 1 && ncp_pos.x < 0.5) {\n"
+                + (path == Path.LUMA ? "" : "        rgb = ORIGINAL_tex(ORIGINAL_pos).rgb;\n")
+                + "    } else {\n"
+                + "        float y = ncp_y(ncp_pos);\n"
+                + "        float before = " + (path == Path.LUMA ? "picture.a" : "y") + ";\n"
+                + (sharpen ? ""
+                + "        vec2 px = 1.0 / ncp_target;\n"
+                + "        float n = ncp_y(ncp_pos - vec2(0.0, px.y));\n"
+                + "        float s = ncp_y(ncp_pos + vec2(0.0, px.y));\n"
+                + "        float w = ncp_y(ncp_pos - vec2(px.x, 0.0));\n"
+                + "        float e = ncp_y(ncp_pos + vec2(px.x, 0.0));\n"
+                + "        float low = min(y, min(min(n, s), min(w, e)));\n"
+                + "        float high = max(y, max(max(n, s), max(w, e)));\n"
+                + "        float k = -0.1625 * sqrt(clamp(min(low, 1.0 - high) / max(high, 0.0001), 0.0, 1.0));\n"
+                + "        y = (y + k * (n + s + w + e)) / (1.0 + 4.0 * k);\n" : "")
+                + "        rgb += vec3(y - before);\n"
+                + "    }\n"
+                + "    if (ncp_compare == 1 && abs(ncp_pos.x - 0.5) * ncp_target.x < 1.5) rgb = vec3(" + (hdr ? "0.58" : "1.0") + ");\n"
                 + (hdr ? "    rgb = ncp_pqEotf(rgb) * 10.0;\n" : "    rgb = clamp(rgb, 0.0, 1.0);\n")
                 + "    return vec4(rgb, 1.0);\n"
                 + "}\n";
@@ -281,6 +322,7 @@ public final class UpscalePlan {
                 .append("uniform vec2 ncp_target;\n")
                 .append("uniform vec2 target_size;\n")
                 .append("uniform vec2 input_size;\n")
+                .append("uniform int ncp_compare;\n")
                 .append("uniform int frame;\n")
                 .append("uniform float random;\n")
                 .append("vec2 ncp_pos;\n")
