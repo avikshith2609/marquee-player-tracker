@@ -116,10 +116,17 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      # Release text: what's new (RELEASE_NOTES.md) and how to install
+      # Release text: what changed since the last release (RELEASE_NOTES.md) and how to install
       - name: Write the release text
         if: github.ref == 'refs/heads/main'
-        run: sh .github/scripts/release-body.sh "1.0.${{ github.run_number }}" "${{ github.sha }}" > "$RUNNER_TEMP/release-body.md"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name || true)"
+          if [ -n "$previous" ]; then
+            git fetch --quiet --depth=1 origin "refs/tags/$previous:refs/tags/$previous" || previous=
+          fi
+          sh .github/scripts/release-body.sh "1.0.${{ github.run_number }}" "$previous" | tee "$RUNNER_TEMP/release-body.md"
 
       # Only builds of main go to the Releases page. Older releases are kept (with their download
       # counts); make_latest makes /releases/latest point to the new one.

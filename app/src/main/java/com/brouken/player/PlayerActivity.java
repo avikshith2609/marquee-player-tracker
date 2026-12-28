@@ -1857,7 +1857,12 @@ public class PlayerActivity extends Activity {
             final boolean oldGlass = mPrefs.glassEffects;
             final boolean oldRatings = mPrefs.pauseRatings;
             final boolean oldLogo = mPrefs.loadingLogo;
+            final boolean oldSwipe = mPrefs.swipeBrightnessVolume;
             mPrefs.loadUserPreferences();
+            if (oldSwipe && !mPrefs.swipeBrightnessVolume) {
+                // (the brightness set by swiping goes: the device's own again)
+                mBrightnessControl.reset();
+            }
             updateSubtitleStyle(this);
             if (ambientView != null) {
                 setupAmbientLight();
@@ -1941,17 +1946,8 @@ public class PlayerActivity extends Activity {
                 );
         }
         final CaptioningManager captioningManager = (CaptioningManager) getSystemService(Context.CAPTIONING_SERVICE);
-        if (!captioningManager.isEnabled()) {
-            trackSelector.setParameters(trackSelector.buildUponParameters()
-                    .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-            );
-        }
-        Locale locale = captioningManager.getLocale();
-        if (locale != null) {
-            trackSelector.setParameters(trackSelector.buildUponParameters()
-                    .setPreferredTextLanguage(locale.getISO3Language())
-            );
-        }
+        trackSelector.setParameters(com.brouken.player.info.SubtitleTracks.asCaptions(trackSelector.getParameters(),
+                captioningManager.isEnabled(), captioningManager.getLocale()));
         // https://github.com/google/ExoPlayer/issues/8571
         DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory()
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
@@ -3028,27 +3024,18 @@ public class PlayerActivity extends Activity {
                 final String detail = com.brouken.player.info.MediaInfoText.join(nameDetail, nameAndSource[1],
                         com.brouken.player.info.MediaInfoText.subtitleFormat(format.sampleMimeType, format.codecs),
                         (format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0 ? getString(R.string.popup_forced) : null);
-                final TrackSelectionOverride override = new TrackSelectionOverride(group.getMediaTrackGroup(), i);
+                final TrackGroup trackGroup = group.getMediaTrackGroup();
+                final int track = i;
                 final Object[] row = new Object[]{title, detail, selected, (Runnable) () -> {
                     if (player != null) {
-                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(override)
-                                .build());
+                        player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.on(
+                                player.getTrackSelectionParameters(), trackGroup, track));
                     }
                 }};
                 (com.brouken.player.info.SubtitleChoice.isEnglish(format.language, format.label) ? english : others).add(row);
             }
         }
-        // Off: like Media3's own menu, forced subtitles still show
-        popup.addOption(getString(R.string.popup_off), null, !anySelected, () -> {
-            if (player != null) {
-                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                        .setIgnoredTextSelectionFlags(~C.SELECTION_FLAG_FORCED)
-                        .build());
-            }
-        });
+        popup.addOption(getString(R.string.popup_off), null, !anySelected, this::turnSubtitlesOff);
         popup.addAction(getString(R.string.popup_open_subtitle), () -> buttonOpen.performLongClick());
         // Online, in any language; a second line; a translation; the style
         final String subtitlesLabel = getString(R.string.panel_subtitles);
@@ -4002,10 +3989,8 @@ public class PlayerActivity extends Activity {
         if (bestGroup == null || bestGroup.isTrackSelected(bestIndex)) {
             return;
         }
-        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                .setOverrideForType(new TrackSelectionOverride(bestGroup.getMediaTrackGroup(), bestIndex))
-                .build());
+        player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.on(
+                player.getTrackSelectionParameters(), bestGroup.getMediaTrackGroup(), bestIndex));
     }
 
     @Override
@@ -4168,13 +4153,37 @@ public class PlayerActivity extends Activity {
     @Nullable
     private String onlineSyncId;
 
+    /** Off, picked by hand: none, and nothing that was on its way turns one on again. */
+    private void turnSubtitlesOff() {
+        if (player == null) {
+            return;
+        }
+        // One being looked for online, or being timed (it's timed when it's picked again)
+        if (onlineSubsHandle != null) {
+            onlineSubsHandle.cancel();
+            onlineSubsHandle = null;
+        }
+        if (subtitleAutoSync != null) {
+            subtitleAutoSync.cancel();
+        }
+        onlineSyncId = null;
+        if (autoSyncStateId != null && autoSyncState == com.brouken.player.autosync.SubtitleAutoSync.STATE_IN_PROGRESS) {
+            autoSyncDone.remove(autoSyncStateId);
+            autoSyncStateId = null;
+        }
+        // A reload that waits for play, or is under way
+        if (reloadSelectId != null) {
+            reloadSelectId = "#none";
+            reloadNotice = null;
+        }
+        pendingSubtitleId = null;
+        player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.off(player.getTrackSelectionParameters()));
+    }
+
     /** Turns on the subtitle with this format id, or turns subtitles off for "#none". */
     private void selectSubtitle(Tracks tracks, String id) {
         if ("#none".equals(id)) {
-            player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    .setIgnoredTextSelectionFlags(~C.SELECTION_FLAG_FORCED)
-                    .build());
+            player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.off(player.getTrackSelectionParameters()));
             return;
         }
         for (Tracks.Group group : tracks.getGroups()) {
@@ -4185,10 +4194,8 @@ public class PlayerActivity extends Activity {
                 final String formatId = group.getTrackFormat(i).id;
                 if (id.equals(formatId) || subtitleId(id).equals(subtitleId(formatId))) {
                     if (!group.isTrackSelected(i)) {
-                        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
-                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(new TrackSelectionOverride(group.getMediaTrackGroup(), i))
-                                .build());
+                        player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.on(
+                                player.getTrackSelectionParameters(), group.getMediaTrackGroup(), i));
                     }
                     return;
                 }
@@ -5567,36 +5574,23 @@ public class PlayerActivity extends Activity {
         return null;
     }
 
+    /** The subtitle ("#none": off) and the audio picked for this file before. */
     public void setSelectedTracks(final String subtitleId, final String audioId) {
-        if ("#none".equals(subtitleId)) {
-            if (trackSelector == null) {
-                return;
-            }
-            trackSelector.setParameters(trackSelector.buildUponParameters().setDisabledTextTrackSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED));
+        if (player == null) {
+            return;
         }
-
-        TrackGroup subtitleGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_TEXT, subtitleId);
-        TrackGroup audioGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_AUDIO, audioId);
-
-        TrackSelectionParameters.Builder overridesBuilder = new TrackSelectionParameters.Builder(this);
-        TrackSelectionOverride trackSelectionOverride = null;
-        final List<Integer> tracks = new ArrayList<>(); tracks.add(0);
-        if (subtitleGroup != null) {
-            trackSelectionOverride = new TrackSelectionOverride(subtitleGroup, tracks);
-            overridesBuilder.addOverride(trackSelectionOverride);
+        final TrackGroup subtitleGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_TEXT, subtitleId);
+        final TrackGroup audioGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_AUDIO, audioId);
+        TrackSelectionParameters parameters = player.getTrackSelectionParameters();
+        if ("#none".equals(subtitleId)) {
+            parameters = com.brouken.player.info.SubtitleTracks.off(parameters);
+        } else if (subtitleGroup != null) {
+            parameters = com.brouken.player.info.SubtitleTracks.on(parameters, subtitleGroup, 0);
         }
         if (audioGroup != null) {
-            trackSelectionOverride = new TrackSelectionOverride(audioGroup, tracks);
-            overridesBuilder.addOverride(trackSelectionOverride);
+            parameters = parameters.buildUpon().setOverrideForType(new TrackSelectionOverride(audioGroup, 0)).build();
         }
-
-        if (player != null) {
-            TrackSelectionParameters.Builder trackSelectionParametersBuilder = player.getTrackSelectionParameters().buildUpon();
-            if (trackSelectionOverride != null) {
-                trackSelectionParametersBuilder.setOverrideForType(trackSelectionOverride);
-            }
-            player.setTrackSelectionParameters(trackSelectionParametersBuilder.build());
-        }
+        player.setTrackSelectionParameters(parameters);
     }
 
     private boolean hasOverrideType(final int trackType) {

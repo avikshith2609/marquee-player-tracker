@@ -1,6 +1,7 @@
 package com.brouken.player;
 
 import android.app.Activity;
+import android.provider.Settings;
 import android.view.WindowManager;
 
 class BrightnessControl {
@@ -24,7 +25,9 @@ class BrightnessControl {
     }
 
     public void changeBrightness(final CustomPlayerView playerView, final boolean increase, final boolean canSetAuto) {
-        int newBrightnessLevel = (increase ? currentBrightnessLevel + 1 : currentBrightnessLevel - 1);
+        // (from the device's own brightness: starts where the screen is, not at the darkest)
+        final int from = currentBrightnessLevel == -1 ? deviceLevel() : currentBrightnessLevel;
+        int newBrightnessLevel = increase ? Math.min(30, from + 1) : from - 1;
 
         if (canSetAuto && newBrightnessLevel < 0)
             currentBrightnessLevel = -1;
@@ -47,7 +50,24 @@ class BrightnessControl {
         }
     }
 
-    float levelToBrightness(final int level) {
+    /** The device's own brightness again. */
+    public void reset() {
+        currentBrightnessLevel = -1;
+        setScreenBrightness(WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE);
+    }
+
+    /** The level closest to the screen's brightness now. */
+    private int deviceLevel() {
+        final int now = Settings.System.getInt(activity.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, -1);
+        // (some devices count further than 255: the middle, then)
+        return now < 0 || now > 255 ? 15 : brightnessToLevel(now / 255f);
+    }
+
+    static int brightnessToLevel(final float brightness) {
+        return Math.max(0, Math.min(30, (int) Math.round((Math.sqrt(brightness) - 0.064) * 30 / 0.936)));
+    }
+
+    static float levelToBrightness(final int level) {
         final double d = 0.064 + 0.936 / (double) 30 * (double) level;
         return (float) (d * d);
     }

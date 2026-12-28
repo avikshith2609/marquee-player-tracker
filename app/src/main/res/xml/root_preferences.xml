@@ -69,6 +69,12 @@
             app:title="@string/pref_pip_taps" />
 
         <SwitchPreferenceCompat
+            app:key="swipeLevels"
+            app:defaultValue="false"
+            app:summary="@string/pref_swipe_brightness_volume_summary"
+            app:title="@string/pref_swipe_brightness_volume" />
+
+        <SwitchPreferenceCompat
             app:key="skipSilence"
             app:defaultValue="false"
             app:summaryOn="@string/pref_skip_silence_on"
