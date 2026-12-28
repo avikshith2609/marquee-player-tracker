@@ -4,7 +4,7 @@
 
 **Your shows, movies and anime, kept track of and played, in one Android app.** A TV and movie tracker in the look of a Samsung app with Liquid Glass bars, and a video player with real-time Dolby Vision 7 → 8.1, Dolby Atmos, AI upscaling and skip buttons.
 
-**[⬇️ Download the latest version](../../releases/latest)** (one APK for phones, tablets, Android TV, Google TV and Fire TV) · on a TV, in the Downloader app: `https://github.com/avikshith2609/prism-player/releases/latest/download/Marquee.apk`
+**[⬇️ Download the latest version](../../releases/latest)** (one APK for phones, tablets, Android TV, Google TV and Fire TV) · on a TV, in the Downloader app: `https://github.com/avikshith2609/marquee-player-tracker/releases/latest/download/Marquee.apk`
 
 | Track it | Play it |
 | --- | --- |
@@ -106,7 +106,7 @@ Marquee's controls are made for holding a big tablet in your hands:
 - **Subtitles and the dock:** while the controls show, subtitles move up above the dock and come back down with it, following it frame by frame as it slides and fades (*Subtitles move up above the controls* in the settings turns it off).
 - **Hold for 2×:** touch and hold anywhere on the video to play at double speed until you let go.
 - **Lock:** *Lock the screen* in the gear's panel; touch and hold to unlock.
-- **Gestures:** double tap on the left or right side to go back or forward 10 s (shown as a round disc with the amount, e.g. *+20 s*); swipe left or right to move through the video (shown as *+0:15* and *12:34 / 45:00*); pinch to zoom. Swiping up and down never changes the brightness or volume: the device's own are used.
+- **Gestures:** double tap on the left or right side to go back or forward 10 s (shown as a round disc with the amount, e.g. *+20 s*); swipe left or right to move through the video (shown as *+0:15* and *12:34 / 45:00*); pinch to zoom. Swiping up and down does nothing by itself; with *Swipe for brightness and volume* on in the settings, the left side changes the brightness and the right side the volume.
 - **Title:** the release name is cleaned up: *Dune.Part.One.2021.2160p.UHD.BluRay.REMUX.mkv* shows as **Dune Part One (2021)**, an episode as **Show Name · S01E02**.
 - **Subtitles, Audio and Speed buttons:** each opens its own panel just above the dock, centred on the button (not at the screen edge). *Audio* lists the audio tracks with their language, codec and channels. *Subtitles* lists the subtitle tracks, an *Off* choice, *Open a subtitle file…* and the size, position and sync settings (below). The gear opens the playback speed; hold it for all the settings. Tap outside a panel to close it; the controls stay visible while a panel is open.
 
@@ -117,7 +117,7 @@ Marquee's controls are made for holding a big tablet in your hands:
 
 **English subtitles found online:** when a video from Nuvio has no English subtitles in text (only picture-based ones such as a Blu-ray's PGS subtitles, which can't be restyled, or none at all), Marquee fetches up to three English subtitles from [OpenSubtitles](https://www.opensubtitles.org) through Stremio's OpenSubtitles add-on (the source Nuvio uses too), preferring ones made for the same release and not SDH or cinema recordings. The best is turned on and timed to the video by Auto sync (the picture-based subtitles serve as its reference); the others are in the Subtitles panel as *English (OpenSubtitles) 2* and *3*. Turn it off with **Find English subtitles online**.
 
-**English subtitles by themselves:** when a video starts, Marquee turns on its best English subtitle, so you don't have to pick one: SRT first, then other text formats (ASS, WebVTT…), then image subtitles (PGS); regular subtitles before SDH; forced/"signs & songs" and commentary tracks only if there's nothing else. Tracks without a language code (e.g. those sent by Nuvio add-ons) are recognised by their name. A subtitle you pick (or *Off*) is kept for that video. Turn it off with **Turn on English subtitles** in the settings.
+**English subtitles by themselves:** when a video starts, Marquee turns on its best English subtitle, so you don't have to pick one: SRT first, then other text formats (ASS, WebVTT…), then image subtitles (PGS); regular subtitles before SDH; forced/"signs & songs" and commentary tracks only if there's nothing else. Tracks without a language code (e.g. those sent by Nuvio add-ons) are recognised by their name. A subtitle you pick is kept for that video, and so is *Off*, which shows none at all (forced ones neither). Turn it off with **Turn on English subtitles** in the settings.
 
 The *Subtitles* panel starts with the size, position and sync settings, then *Off*, *Open a subtitle file…* and the tracks, English ones first. Names like *[AIO Streams] Korean (AIO Streams)* show as **Korean**, with *AIO Streams* below.
 - **Size:** 50% to 250% of the usual size, in 10% steps. Kept for the next videos.
@@ -190,7 +190,7 @@ There is one APK for every device: the same `Marquee-….apk` installs on Androi
 3. Open the downloaded file. If Android asks, allow installing unknown apps.
 
 **Android TV, Google TV or Fire TV**
-1. Get the same APK onto the TV: in the **Downloader** app, enter `https://github.com/avikshith2609/prism-player/releases/latest/download/Marquee.apk` (always the newest version), or send it from your phone with *Send files to TV*.
+1. Get the same APK onto the TV: in the **Downloader** app, enter `https://github.com/avikshith2609/marquee-player-tracker/releases/latest/download/Marquee.apk` (always the newest version), or send it from your phone with *Send files to TV*.
 2. Open it. If the TV asks, allow the app you opened it with to install unknown apps.
 
 Updates are installed the same way, over the previous version, on any device.

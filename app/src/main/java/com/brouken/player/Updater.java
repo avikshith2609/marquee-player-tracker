@@ -36,7 +36,7 @@ import okhttp3.ResponseBody;
  */
 public final class Updater {
 
-    private static final String LATEST = "https://api.github.com/repos/avikshith2609/prism-player/releases/latest";
+    private static final String LATEST = "https://api.github.com/repos/avikshith2609/marquee-player-tracker/releases/latest";
     /** The repository's name before it was renamed (GitHub redirects it; it's asked if the new one isn't found). */
     private static final String LATEST_OLD = "https://api.github.com/repos/avikshith2609/NCP-Nuvio-Companion-Player-/releases/latest";
     /** The release's file; the second is its name from before the app was called Marquee (installs from then ask for it). */
@@ -174,7 +174,11 @@ public final class Updater {
         int lines = 0;
         for (String line : body.split("\n")) {
             final String text = line.replaceAll("\\*\\*|__|`|^#+\\s*", "").replaceAll("\\[([^]]*)]\\([^)]*\\)", "$1").trim();
-            if (text.isEmpty()) {
+            if (text.equals("---")) {
+                // (how to install: the app does that)
+                break;
+            }
+            if (text.isEmpty() || line.startsWith("#")) {
                 continue;
             }
             out.append(text.startsWith("- ") ? "• " + text.substring(2) : text).append('\n');

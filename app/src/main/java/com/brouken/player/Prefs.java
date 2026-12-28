@@ -105,7 +105,8 @@ class Prefs {
     public static final String SKIP_UNDO_AUTO = "auto";
     public static final String SKIP_UNDO_MANUAL = "manual";
     public static final String SKIP_UNDO_OFF = "off";
-    private static final String PREF_KEY_SWIPE_BRIGHTNESS_VOLUME = "swipeBrightnessVolume";
+    // (not the key it had before version 1.0.55, when it was on for some: off until it's turned on here)
+    private static final String PREF_KEY_SWIPE_BRIGHTNESS_VOLUME = "swipeLevels";
     private static final String PREF_KEY_SUBTITLE_AUTO_SYNC = "subtitleAutoSync";
     private static final String PREF_KEY_PARENTAL_GUIDE = "parentalGuide";
     private static final String PREF_KEY_LOADING_LOGO = "loadingLogo";
@@ -407,8 +408,7 @@ class Prefs {
         togetherPassword = mSharedPreferences.getString(PREF_KEY_TOGETHER_PASSWORD, "");
         togetherRelay = mSharedPreferences.getString(PREF_KEY_TOGETHER_RELAY, "");
         togetherPublic = mSharedPreferences.getBoolean(PREF_KEY_TOGETHER_PUBLIC, false);
-        // Swiping up or down never changes the volume or the brightness (the setting is gone)
-        swipeBrightnessVolume = false;
+        swipeBrightnessVolume = mSharedPreferences.getBoolean(PREF_KEY_SWIPE_BRIGHTNESS_VOLUME, false);
         subtitleAutoSync = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_AUTO_SYNC, subtitleAutoSync);
         parentalGuide = mSharedPreferences.getBoolean(PREF_KEY_PARENTAL_GUIDE, parentalGuide);
         loadingLogo = mSharedPreferences.getBoolean(PREF_KEY_LOADING_LOGO, loadingLogo);

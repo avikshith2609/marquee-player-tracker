@@ -321,6 +321,8 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
     protected boolean canHoldSpeed() {
         return !PlayerActivity.locked && getPlayer() != null && getPlayer().isPlaying()
                 && !mScaleDetector.isInProgress() && gestureOrientation != Orientation.HORIZONTAL
+                // (a slow swipe for the volume or brightness isn't a hold)
+                && !(gestureOrientation == Orientation.VERTICAL && swipeBrightnessVolume())
                 && holdSpeedRestore <= 0f;
     }
 
