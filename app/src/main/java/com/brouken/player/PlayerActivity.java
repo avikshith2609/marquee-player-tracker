@@ -3169,8 +3169,8 @@ public class PlayerActivity extends Activity {
             return;
         }
         styleSampleShown = true;
-        subtitleView.setCues(java.util.Collections.singletonList(new androidx.media3.common.text.Cue.Builder()
-                .setText(getString(R.string.subtitle_style_sample)).build()));
+        subtitleView.setCues(shownCues(java.util.Collections.singletonList(new androidx.media3.common.text.Cue.Builder()
+                .setText(getString(R.string.subtitle_style_sample)).build())));
     }
 
     private void hideStyleSample() {
@@ -3180,7 +3180,7 @@ public class PlayerActivity extends Activity {
         styleSampleShown = false;
         final SubtitleView subtitleView = playerView.getSubtitleView();
         if (subtitleView != null && player != null) {
-            subtitleView.setCues(placedCues(player.getCurrentCues().cues));
+            subtitleView.setCues(shownCues(player.getCurrentCues().cues));
         }
     }
 
@@ -3559,6 +3559,15 @@ public class PlayerActivity extends Activity {
             subtitleFractionApplied = fraction;
             subtitleView.setBottomPaddingFraction(fraction);
         }
+    }
+
+    /** The background of the subtitle style, and its edge: drawn by {@link com.brouken.player.subtitle.SubtitleBackground}. */
+    private int subtitleBoxColor = Color.TRANSPARENT;
+    private int subtitleBoxEdge = CaptionStyleCompat.EDGE_TYPE_NONE;
+
+    /** The lines as they're shown: where they go, and the box behind them. */
+    private List<androidx.media3.common.text.Cue> shownCues(List<androidx.media3.common.text.Cue> cues) {
+        return com.brouken.player.subtitle.SubtitleBackground.behind(placedCues(cues), subtitleBoxColor, subtitleBoxEdge);
     }
 
     /**
@@ -5257,7 +5266,7 @@ public class PlayerActivity extends Activity {
             // (after the player view's own listener: the lines as placed here replace its)
             final SubtitleView subtitleView = playerView.getSubtitleView();
             if (subtitleView != null && !styleSampleShown) {
-                subtitleView.setCues(placedCues(cueGroup.cues));
+                subtitleView.setCues(shownCues(cueGroup.cues));
             }
         }
 
@@ -6143,7 +6152,7 @@ public class PlayerActivity extends Activity {
                     : userStyle.hasEdgeType() ? userStyleCompat.edgeType : CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW;
             final CaptionStyleCompat captionStyle = new CaptionStyleCompat(
                     foreground,
-                    background,
+                    Color.TRANSPARENT,
                     mPrefs.subtitleBackground != 0 ? Color.TRANSPARENT
                             : userStyle.hasWindowColor() ? userStyleCompat.windowColor : Color.TRANSPARENT,
                     edge,
@@ -6153,6 +6162,11 @@ public class PlayerActivity extends Activity {
                             mPrefs.subtitleStyleBold ? Typeface.BOLD : Typeface.NORMAL));
             subtitleView.setStyle(captionStyle);
             subtitleView.setApplyEmbeddedStyles(mPrefs.subtitleStyleEmbedded);
+            subtitleBoxColor = background;
+            subtitleBoxEdge = edge;
+            if (player != null && !styleSampleShown) {
+                subtitleView.setCues(shownCues(player.getCurrentCues().cues));
+            }
         }
         applySubtitlePosition();
         setSubtitleTextSize();
