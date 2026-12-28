@@ -91,7 +91,6 @@ import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException;
-import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
@@ -1985,7 +1984,6 @@ public class PlayerActivity extends Activity {
                 ? com.brouken.player.autosync.SubtitleAutoSync.observeEmbeddedSubtitles(baseExtractorsFactory,
                         mPrefs.mediaUri.toString())
                 : baseExtractorsFactory);
-        MediaCodecUtil.setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
         // Headphone virtual surround: an audio processor in the audio sink
         unregisterAudioDeviceCallback();
         virtualSurround = mPrefs.virtualSurround

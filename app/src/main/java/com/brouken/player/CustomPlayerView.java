@@ -68,7 +68,8 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
     private BrightnessControl brightnessControl;
 
     private final TextView exoErrorMessage;
-    private final View exoProgress;
+    private final androidx.media3.ui.DefaultTimeBar exoProgress;
+    private final androidx.media3.ui.PlayerControlView exoController;
 
     public CustomPlayerView(Context context) {
         this(context, null);
@@ -88,6 +89,7 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
         // Messages over the picture (2x, seeking by swiping, zoom): real glass, showing the video behind
         exoErrorMessage.setBackground(LiquidGlassDrawable.regular(context, GlassDrawable.SHAPE_ROUND_RECT, 24));
         exoProgress = findViewById(R.id.exo_progress);
+        exoController = findViewById(R.id.exo_controller);
 
         mScaleDetector = new ScaleGestureDetector(context, this);
 
@@ -148,7 +150,8 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
 
                     if (seekProgress) {
                         seekProgress = false;
-                        hideControllerImmediately();
+                        exoController.hideImmediately();
+                        exoController.setVisibility(GONE);
                     }
                     break;
                 }
@@ -233,7 +236,7 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
 
                     if (!isControllerFullyVisible()) {
                         seekProgress = true;
-                        showProgress();
+                        showProgressOnly();
                     }
                 }
 
@@ -448,6 +451,18 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
             showController();
         }
         restoreSurfaceView();
+    }
+
+    /** Just the time bar, at the bottom, while seeking by swiping (from Just Player). */
+    private void showProgressOnly() {
+        if (!exoController.isVisible()) {
+            final float translationY = getResources().getDimension(R.dimen.exo_styled_bottom_bar_height)
+                    - getResources().getDimension(R.dimen.exo_styled_progress_bar_height);
+            exoProgress.hideScrubber(false);
+            exoProgress.setTranslationY(translationY);
+            findViewById(R.id.exo_bottom_bar).setTranslationY(translationY);
+            exoController.setVisibility(VISIBLE);
+        }
     }
 
     private void restoreSurfaceView() {
