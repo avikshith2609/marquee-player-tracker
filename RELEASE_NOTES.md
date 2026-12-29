@@ -1,2 +1,3 @@
 <!-- Only what changes in the next version, a line or two each: it replaces what was here. Everything the app does is in README.md. -->
-- **Ambient light, *Mirror*:** the corners are lit too. With black bars on all four sides, as around 4:3 shows, they used to stay black.
+- **Old 4:3 shows fill the screen's height:** when black bars are part of the video itself, the picture inside them is now shown as large as the screen allows, with nothing cut off. Films that change shape are left as they are, and you can turn it off in the settings.
+- **Zoomed in,** the glass controls now show the right part of the picture behind them.

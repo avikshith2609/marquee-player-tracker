@@ -94,6 +94,12 @@
             app:title="@string/pref_repeat_toggle" />
 
         <SwitchPreferenceCompat
+            app:key="fitPicture"
+            app:defaultValue="true"
+            app:summary="@string/pref_fit_picture_summary"
+            app:title="@string/pref_fit_picture" />
+
+        <SwitchPreferenceCompat
             app:key="glassEffects"
             app:defaultValue="true"
             app:summary="@string/pref_glass_effects_summary"

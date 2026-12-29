@@ -150,7 +150,7 @@ public final class GlassBackdrop {
         if (view != null && view.getWidth() > 0 && view.getHeight() > 0) {
             final int[] location = new int[2];
             view.getLocationOnScreen(location);
-            hold(owner, still, location[0], location[1], view.getWidth(), view.getHeight());
+            hold(owner, still, location[0], location[1], shown(view.getWidth(), view.getScaleX()), shown(view.getHeight(), view.getScaleY()));
         } else {
             // (not laid out again yet, coming back: where the video was)
             hold(owner, still, surfaceOnScreen[0], surfaceOnScreen[1], surfaceWidth, surfaceHeight);
@@ -284,6 +284,11 @@ public final class GlassBackdrop {
         }
     }
 
+    /** On screen, the surface is as large as its view is zoomed. */
+    private static int shown(int size, float zoom) {
+        return Math.round(size * zoom);
+    }
+
     private void copy() {
         final SurfaceView view = surface;
         if (held || !videoShown) {
@@ -312,8 +317,8 @@ public final class GlassBackdrop {
         final Bitmap destination = target;
         final int[] location = new int[2];
         view.getLocationOnScreen(location);
-        final int viewWidth = view.getWidth();
-        final int viewHeight = view.getHeight();
+        final int viewWidth = shown(view.getWidth(), view.getScaleX());
+        final int viewHeight = shown(view.getHeight(), view.getScaleY());
         final int copyGeneration = generation;
         try {
             PixelCopy.request(view, destination, result -> {
