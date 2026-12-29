@@ -3652,9 +3652,15 @@ public class PlayerActivity extends Activity {
     private final int[] subtitlesOnScreen = new int[2];
     private float subtitleFractionApplied = -1f;
 
-    /** Before each frame: the subtitles keep clear of the dock wherever it is in its animation. */
+    @Nullable
+    private View dockView;
+
+    /** Before each frame: the subtitles keep clear of the dock wherever it is in its animation, and its glass sees what's behind it. */
     private final ViewTreeObserver.OnPreDrawListener subtitlesFollowDock = () -> {
         applySubtitlePosition();
+        if (dockView != null && dockView.isShown() && dockView.getBackground() instanceof LiquidGlassDrawable) {
+            ((LiquidGlassDrawable) dockView.getBackground()).follow(dockView);
+        }
         return true;
     };
 
@@ -6360,6 +6366,7 @@ public class PlayerActivity extends Activity {
             // A floating glass platter for the time bar and the buttons
             dock.setBackground(LiquidGlassDrawable.dock(this,
                     Utils.isLargeUi(this) ? 30 : 24));
+            dockView = dock;
         }
         dockSide = side;
         layoutSkipButton();
