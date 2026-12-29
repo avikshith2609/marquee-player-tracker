@@ -80,12 +80,11 @@ class TrackerActivity : Activity() {
     private var searchGeneration = 0
     private var updating = false
 
-    /** What to watch next, from what's been watched ([Recommender]) and from the AI ([AiPicks]). */
+    /** What to watch next, from what's been watched ([Recommender]; the AI's are [AiPicks]' own). */
     private val forYou = Suggestions()
-    private val ai = Suggestions()
     /** What was asked of the AI in the search field, and its answer. */
-    private var wish: String? = null
-    private val wished = Suggestions()
+    private var wished: AiPicks.Answer? = null
+    private val aiListener: () -> Unit = { if (tab == TAB_SEARCH) rebuild() }
 
     private class Suggestions {
         var picks: List<Recommender.Pick>? = null
@@ -138,6 +137,7 @@ class TrackerActivity : Activity() {
             searchKind = savedInstanceState.getInt("kind", 0)
             query = savedInstanceState.getString("query", "") ?: ""
             month.timeInMillis = savedInstanceState.getLong("month", month.timeInMillis)
+            wished = AiPicks.wished?.takeIf { it.wish == savedInstanceState.getString("wish") }
         } else {
             tab = intent.getIntExtra(EXTRA_TAB, tab)
         }
@@ -215,6 +215,7 @@ class TrackerActivity : Activity() {
         }
         setContentView(root)
         TrackerStore.addListener(listener)
+        AiPicks.addListener(aiListener)
         showTab(tab, false)
     }
 
@@ -255,6 +256,7 @@ class TrackerActivity : Activity() {
 
     override fun onDestroy() {
         TrackerStore.removeListener(listener)
+        AiPicks.removeListener(aiListener)
         super.onDestroy()
     }
 
@@ -266,6 +268,7 @@ class TrackerActivity : Activity() {
         outState.putInt("movies", movieSegment)
         outState.putInt("kind", searchKind)
         outState.putString("query", query)
+        outState.putString("wish", wished?.wish)
         outState.putLong("month", month.timeInMillis)
     }
 
@@ -439,7 +442,7 @@ class TrackerActivity : Activity() {
                 bar(Segments(ui, listOf(getString(R.string.tracker_all), getString(R.string.tracker_tab_movies), getString(R.string.tracker_tv),
                     getString(R.string.tracker_anime)), searchKind) {
                     searchKind = it
-                    if (query.isEmpty() || wish != null) toTop() else search()
+                    if (query.isEmpty() || wished != null) toTop() else search()
                 }, 8 + 48 + 8, 44)
             }
         }
@@ -526,7 +529,7 @@ class TrackerActivity : Activity() {
                 clear.visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
                 if (text == query) return
                 query = text
-                wish = null
+                wished = null
                 main.removeCallbacks(search)
                 main.postDelayed(search, 380)
             }
@@ -661,7 +664,7 @@ class TrackerActivity : Activity() {
         if (TrackerOnline.tmdbKey(this).isNotEmpty() && s.shows.size + s.movies.size > 0) {
             suggest(forYou, "for_you", 24, asked) { Recommender.work(it, s) ?: throw AiPicks.Failed(getString(R.string.tracker_update_failed)) }
         }
-        if (AiPicks.key(this).isNotEmpty() && s.shows.size + s.movies.size > 0) suggest(ai, "ai", 72, false) { AiPicks.ask(it, s, null) }
+        if (AiPicks.key(this).isNotEmpty() && s.shows.size + s.movies.size > 0) AiPicks.load(this, s, false)
     }
 
     private fun suggest(to: Suggestions, name: String, hours: Int, asked: Boolean, work: (Context) -> List<Recommender.Pick>) {
@@ -698,29 +701,8 @@ class TrackerActivity : Activity() {
     private fun askAi(text: String) {
         val s = snapshot ?: return
         hideKeyboard()
-        wish = text
-        wished.picks = null
-        wished.error = null
-        wished.loading = true
+        wished = AiPicks.askFor(this, s, text)
         toTop()
-        val app = applicationContext
-        Library.net.execute {
-            var error: String? = null
-            val picks = try {
-                AiPicks.ask(app, s, text)
-            } catch (e: Exception) {
-                error = e.message ?: getString(R.string.tracker_update_failed)
-                null
-            }
-            main.post {
-                if (wish == text && !isDestroyed) {
-                    wished.loading = false
-                    wished.picks = picks
-                    wished.error = error
-                    rebuild()
-                }
-            }
-        }
     }
 
     // ---- What's shown
@@ -933,13 +915,14 @@ class TrackerActivity : Activity() {
     }
 
     private fun searchRows(rows: MutableList<Row>) {
-        val asked = wish
+        val asked = wished
         if (asked != null) {
-            rows += SectionRow(getString(R.string.tracker_ai_for, asked), null, getString(R.string.tracker_ai_search_instead)) {
-                wish = null
+            val wish = asked.wish.orEmpty()
+            rows += SectionRow(getString(R.string.tracker_ai_for, wish), null, getString(R.string.tracker_ai_search_instead)) {
+                wished = null
                 toTop()
             }
-            pickRows(rows, wished, "wish", { askAi(asked) })
+            pickRows(rows, asked, "wish") { askAi(wish) }
             return
         }
         if (query.isEmpty()) {
@@ -976,8 +959,9 @@ class TrackerActivity : Activity() {
             return
         }
         if (hasAi) {
-            rows += SectionRow(getString(R.string.tracker_ai_picks), null, if (ai.loading) null else getString(R.string.tracker_new_picks), R.drawable.tracker_sparkle) { newAiPicks() }
-            pickRows(rows, ai, "ai", { newAiPicks() })
+            val ai = AiPicks.general
+            rows += SectionRow(getString(R.string.tracker_ai_picks), null, if (ai == null || ai.loading) null else getString(R.string.tracker_new_picks), R.drawable.tracker_sparkle) { newAiPicks() }
+            if (ai != null) pickRows(rows, ai, "ai") { newAiPicks() }
         } else {
             rows += NoteRow("ai", getString(R.string.tracker_ai_note), getString(R.string.tracker_ai_add), R.drawable.tracker_sparkle) { openKeys(AiPicks.KEY) }
         }
@@ -996,29 +980,23 @@ class TrackerActivity : Activity() {
 
     private fun newAiPicks() {
         val s = snapshot ?: return
-        suggest(ai, "ai", 0, true) { AiPicks.ask(it, s, null) }
+        AiPicks.load(this, s, true)
+        rebuild()
     }
 
-    private fun pickRows(rows: MutableList<Row>, from: Suggestions, key: String, again: () -> Unit) {
-        val picks = wanted(from.picks.orEmpty())
-        picks.forEachIndexed { i, p -> rows += PickRow("$key:$i:${p.title.id}", p) }
+    private fun pickRows(rows: MutableList<Row>, from: AiPicks.Answer, key: String, again: () -> Unit) {
+        val picks = wanted(from.picks)
+        // (above the ones there are, below which it could be missed)
         if (from.loading) {
-            rows += LoadingRow(getString(if (picks.isEmpty()) R.string.tracker_ai_thinking else R.string.tracker_ai_thinking_more))
+            rows += LoadingRow(getString(if (from.slow) R.string.tracker_ai_slow else if (picks.isEmpty()) R.string.tracker_ai_thinking
+                else R.string.tracker_ai_thinking_more), key)
         } else if (from.error != null) {
             rows += NoteRow("$key:failed", from.error!!, getString(R.string.tracker_try_again), 0, again)
         } else if (picks.isEmpty()) {
             rows += EmptyRow(getString(R.string.tracker_empty_kind))
         }
+        picks.forEach { rows += PickRow("$key:${it.title.id}", it) }
     }
-
-    /** Less what's been added (or said no to) since, and of the kind chosen at the top. */
-    private fun wanted(picks: List<Recommender.Pick>): List<Recommender.Pick> {
-        val s = snapshot ?: return picks
-        val mine = HashSet<String>()
-        for (t in s.shows.map { it.entry.title } + s.movies.map { it.entry.title }) {
-            t.tmdb?.let { mine += "${t.type}:$it" }
-            t.imdb?.let { mine += "${t.type}:$it" }
-        }
         val hidden = Recommender.hidden(this)
         val kind = TrackerOnline.Kind.values()[searchKind]
         return picks.filter { p ->
@@ -1057,7 +1035,7 @@ class TrackerActivity : Activity() {
         val menu = glassMenu()
         val now = System.currentTimeMillis()
         // (in the search, its "In library" shows once it's in)
-        val added: (String) -> Unit = { if (tab == TAB_SEARCH && query.isNotEmpty() && wish == null) search() }
+        val added: (String) -> Unit = { if (tab == TAB_SEARCH && query.isNotEmpty() && wished == null) search() }
         if (id == null) {
             menu.add(getString(R.string.tracker_add_watchlist), R.drawable.tracker_list_add) { Library.add(this, title, TrackerStore.WATCHLIST, 0L, added) }
             if (!title.isShow) menu.add(getString(R.string.tracker_mark_watched), R.drawable.tracker_check) { Library.add(this, title, TrackerStore.WATCHED, now, added) }
@@ -1126,7 +1104,6 @@ class TrackerActivity : Activity() {
     private fun openKeys(key: String) {
         // (whatever is added there is used as soon as it's back)
         forYou.asked = false
-        ai.asked = false
         startActivity(Intent(this, SettingsActivity::class.java).putExtra("scrollTo", key))
     }
 
@@ -1288,7 +1265,7 @@ class TrackerActivity : Activity() {
         override fun same(other: Row) = other is NoteRow && other.text == text
     }
 
-    private class LoadingRow(val text: String? = null) : Row("loading", 9) {
+    private class LoadingRow(val text: String? = null, key: String = "") : Row("loading:$key", 9) {
         override fun same(other: Row) = other is LoadingRow && other.text == text
     }
 

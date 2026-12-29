@@ -1,74 +1,197 @@
 package com.brouken.player.tracker
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.preference.PreferenceManager
 import com.brouken.player.R
 import com.brouken.player.info.TitleLookup
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
 import java.text.SimpleDateFormat
+import java.util.Collections
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * Recommendations from an AI (Google's Gemini, with the user's own key): it's told what's been watched, and
+ * Recommendations from an AI (Google's [Gemini], with the user's own key): it's told what's been watched, and
  * says what to watch next and why, for what's asked ("a slow crime show") or in general. Each title it names is
- * looked up in the databases; one that isn't there isn't shown.
+ * looked up in the databases as it comes; one that isn't there isn't shown.
  */
 object AiPicks {
 
     const val KEY = "geminiKey"
 
-    /**
-     * Always Google's current Flash model (it has a free tier), so it doesn't stop as they're retired; and the
-     * small one, whose free tier allows many more a day, for when the first's is used up.
-     */
-    private val MODELS = listOf("gemini-flash-latest", "gemini-flash-lite-latest")
+    /** How long the general ones are kept before new ones are asked for by themselves. */
+    private const val KEPT_MS = 72 * 3600_000L
+    /** And after it couldn't. */
+    private const val AGAIN_MS = 10 * 60_000L
 
     fun key(context: Context): String =
         PreferenceManager.getDefaultSharedPreferences(context).getString(KEY, "")?.trim().orEmpty()
 
+    // ---- What's asked for, as it comes in (main thread)
+
+    /** An answer, or as much of it as there is. It isn't the screen's: turned or left meanwhile, it isn't asked for twice. */
+    class Answer internal constructor(val wish: String?, internal val key: String) {
+        var picks: List<Recommender.Pick> = emptyList()
+            internal set
+        var loading = true
+            internal set
+        /** No word from Gemini for a while. */
+        var slow = false
+            internal set
+        var error: String? = null
+            internal set
+        /** When it came, or couldn't. */
+        internal var at = 0L
+    }
+
+    /** What to watch next in general. */
+    var general: Answer? = null
+        private set
+    /** For what was asked last. */
+    var wished: Answer? = null
+        private set
+
+    private val main = Handler(Looper.getMainLooper())
+    private val screens = CopyOnWriteArrayList<() -> Unit>()
+
+    fun addListener(changed: () -> Unit) {
+        screens += changed
+    }
+
+    fun removeListener(changed: () -> Unit) {
+        screens -= changed
+    }
+
+    private fun post(change: () -> Unit) {
+        main.post {
+            change()
+            screens.forEach { it() }
+        }
+    }
+
+    /** The general ones: the ones kept, and new ones when they're old (or asked for [again]). */
+    fun load(context: Context, snapshot: Snapshot, again: Boolean) {
+        val key = key(context)
+        val last = general?.takeIf { it.key == key }
+        if (last != null) {
+            if (last.loading) return
+            if (!again && System.currentTimeMillis() - last.at < (if (last.error == null) KEPT_MS else AGAIN_MS)) return
+        }
+        val app = context.applicationContext
+        val answer = Answer(null, key).apply { picks = last?.picks.orEmpty() }
+        general = answer
+        Library.net.execute {
+            val kept = Recommender.kept(app, "ai")
+            if (kept != null) {
+                val enough = !again && System.currentTimeMillis() - kept.second < KEPT_MS
+                post {
+                    answer.picks = kept.first
+                    if (enough) {
+                        answer.at = kept.second
+                        answer.loading = false
+                    }
+                }
+                if (enough) return@execute
+            }
+            fill(app, snapshot, answer)
+        }
+    }
+
+    /** For [wish]: what they feel like. */
+    fun askFor(context: Context, snapshot: Snapshot, wish: String): Answer {
+        val app = context.applicationContext
+        val answer = Answer(wish, key(context))
+        wished = answer
+        Library.net.execute { fill(app, snapshot, answer) }
+        return answer
+    }
+
+    private fun fill(app: Context, snapshot: Snapshot, answer: Answer) {
+        // (the last ones stay, below the new ones, until all of those are in)
+        var before: List<Recommender.Pick>? = null
+        val came = ArrayList<Recommender.Pick>()
+        var error: String? = null
+        val picks = try {
+            ask(app, snapshot, answer.wish, { post { answer.slow = true } }) { pick ->
+                post {
+                    val last = before ?: answer.picks.also { before = it }
+                    came += pick
+                    answer.slow = false
+                    answer.picks = came + last.filter { b -> came.none { it.title.id == b.title.id } }
+                }
+            }
+        } catch (e: Failed) {
+            error = e.message
+            null
+        } catch (_: Exception) {
+            error = app.getString(R.string.tracker_ai_busy)
+            null
+        }
+        post {
+            answer.loading = false
+            answer.slow = false
+            answer.error = error
+            answer.at = System.currentTimeMillis()
+            if (picks != null) answer.picks = picks
+        }
+    }
+
     /** Couldn't, with something to tell the user. */
     class Failed(message: String) : Exception(message)
 
-    private val client by lazy {
-        TitleLookup.client.newBuilder().cache(null).readTimeout(100, TimeUnit.SECONDS).callTimeout(110, TimeUnit.SECONDS).build()
+    private val gemini by lazy {
+        Gemini(TitleLookup.client.newBuilder().cache(null).connectTimeout(10, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS)
+            .callTimeout(150, TimeUnit.SECONDS).build())
     }
 
-    /** Asks for picks ([wish]: what they feel like, or null). Blocks. */
-    fun ask(context: Context, snapshot: Snapshot, wish: String?): List<Recommender.Pick> {
-        val prompt = prompt(snapshot, wish, System.currentTimeMillis())
-        val key = key(context)
-        val answer = try {
-            try {
-                request(MODELS[0], key, prompt)
-            } catch (e: Refused) {
-                // (its limit reached, or too busy just now)
-                if (e.code != 429 && e.code != 503) throw e
-                request(MODELS[1], key, prompt)
-            }
-        } catch (e: Refused) {
-            throw Failed(if (e.code == 429) context.getString(R.string.tracker_ai_limit) else context.getString(R.string.tracker_ai_failed, e.message))
-        } catch (_: IOException) {
-            throw Failed(context.getString(R.string.tracker_ai_offline))
-        }
-        val named = read(answer)
-        val mine = (snapshot.shows.map { it.entry.title } + snapshot.movies.map { it.entry.title })
-        val ids = mine.mapNotNull { t -> t.tmdb?.let { "${t.type}:$it" } }.toHashSet()
+    /** Asks for picks ([wish]: what they feel like, or null), each given to [found] as it's found. Blocks. */
+    private fun ask(context: Context, snapshot: Snapshot, wish: String?, slow: () -> Unit, found: (Recommender.Pick) -> Unit): List<Recommender.Pick> {
+        val ids = (snapshot.shows.map { it.entry.title } + snapshot.movies.map { it.entry.title })
+            .mapNotNull { t -> t.tmdb?.let { "${t.type}:$it" } }.toHashSet()
         val hidden = Recommender.hidden(context)
-        val picks = Recommender.all(named.map { n -> Callable { find(context, n)?.let { Recommender.Pick(it, emptyList(), n.reason) } } })
-            .filterNotNull()
-            .filter { p -> "${p.title.type}:${p.title.tmdb}" !in ids && !Recommender.isHidden(hidden, p.title) && TrackerOnline.libraryId(p.title) == null }
-            .distinctBy { it.title.id }
-        if (picks.isEmpty()) throw Failed(context.getString(R.string.tracker_ai_nothing))
-        if (wish == null) Recommender.save(context, "ai", picks)
-        return picks
+        val picks = ArrayList<Recommender.Pick>()
+        val seen = Collections.synchronizedSet(HashSet<String>())
+        val lookups = Executors.newFixedThreadPool(6)
+        try {
+            gemini.ask(key(context), prompt(snapshot, wish, System.currentTimeMillis()), slow) { named ->
+                lookups.execute {
+                    val title = try {
+                        find(context, named)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (title != null && "${title.type}:${title.tmdb}" !in ids && !Recommender.isHidden(hidden, title)
+                        && TrackerOnline.libraryId(title) == null && seen.add(title.id)) {
+                        val pick = Recommender.Pick(title, emptyList(), named.reason)
+                        synchronized(picks) {
+                            picks += pick
+                            found(pick)
+                        }
+                    }
+                }
+            }
+            lookups.shutdown()
+            lookups.awaitTermination(30, TimeUnit.SECONDS)
+        } catch (e: Gemini.Failed) {
+            throw Failed(when (e.why) {
+                Gemini.Why.BUSY -> context.getString(R.string.tracker_ai_busy)
+                Gemini.Why.LIMIT -> context.getString(R.string.tracker_ai_limit)
+                Gemini.Why.OFFLINE -> context.getString(R.string.tracker_ai_offline)
+                else -> context.getString(R.string.tracker_ai_failed, e.message)
+            })
+        } finally {
+            lookups.shutdownNow()
+        }
+        val all = synchronized(picks) { picks.toList() }
+        if (all.isEmpty()) throw Failed(context.getString(R.string.tracker_ai_nothing))
+        // (not a few it stopped after)
+        if (wish == null && all.size >= 6) Recommender.save(context, "ai", all)
+        return all
     }
 
     // ---- What it's told
@@ -104,75 +227,13 @@ object AiPicks {
             append("Recommend 18 titles that exist, are already released, and aren't in any list above. ")
             append("For each: \"title\" (its usual English title), \"year\" (first released), \"type\" (\"movie\" or \"tv\"; anime series are \"tv\"), ")
             append("and \"reason\": one short sentence (at most 18 words) to them, naming what in their history it's for. No spoilers.\n")
-            append("Answer with only a JSON object: {\"picks\": [{\"title\": \"\", \"year\": 2020, \"type\": \"tv\", \"reason\": \"\"}]}")
+            append("Answer with nothing but those, the best first, one JSON object to a line: ")
+            append("{\"title\": \"\", \"year\": 2020, \"type\": \"tv\", \"reason\": \"\"}")
         }
-    }
-
-    // ---- The request
-
-    private class Refused(val code: Int, message: String) : Exception(message) {
-        val aboutKey get() = message.orEmpty().contains("API key", true)
-    }
-
-    private fun request(model: String, key: String, prompt: String): String = try {
-        request(model, key, prompt, true)
-    } catch (e: Refused) {
-        // (the form of the answer isn't something every version takes: it's asked for in words too)
-        if (e.code != 400 || e.aboutKey) throw e
-        request(model, key, prompt, false)
-    }
-
-    private fun request(model: String, key: String, prompt: String, formed: Boolean): String {
-        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user")
-            .put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-        if (formed) {
-            val text = JSONObject().put("type", "string")
-            val pick = JSONObject().put("type", "object").put("properties", JSONObject().put("title", text)
-                .put("year", JSONObject().put("type", "integer"))
-                .put("type", JSONObject().put("type", "string").put("enum", JSONArray(listOf("movie", "tv")))).put("reason", text))
-                .put("required", JSONArray(listOf("title", "year", "type", "reason")))
-            val schema = JSONObject().put("type", "object").put("properties", JSONObject().put("picks", JSONObject().put("type", "array").put("items", pick)))
-                .put("required", JSONArray(listOf("picks")))
-            body.put("generationConfig", JSONObject().put("responseFormat", JSONObject().put("text",
-                JSONObject().put("mimeType", "APPLICATION_JSON").put("schema", schema)))
-                // (it needn't think long about this: quicker)
-                .put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
-        }
-        // (the key goes in a header, never in the address)
-        val request = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").header("x-goog-api-key", key)
-            .post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        client.newCall(request).execute().use { response ->
-            val answer = response.body.string()
-            if (!response.isSuccessful) {
-                val message = try {
-                    JSONObject(answer).getJSONObject("error").getString("message").lineSequence().first().take(200)
-                } catch (_: Exception) {
-                    "HTTP ${response.code}"
-                }
-                throw Refused(response.code, message)
-            }
-            return answer
-        }
-    }
-
-    class Named(val title: String, val year: Int, val type: String, val reason: String)
-
-    /** The titles in Gemini's answer (its thoughts aside). */
-    fun read(answer: String): List<Named> = try {
-        val parts = JSONObject(answer).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
-        val text = (0 until parts.length()).map { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }
-        val picks = JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).getJSONArray("picks")
-        (0 until picks.length()).mapNotNull { i ->
-            val o = picks.optJSONObject(i) ?: return@mapNotNull null
-            val title = o.optString("title").trim()
-            if (title.isEmpty()) null else Named(title, o.optInt("year"), if (o.optString("type") == "movie") Title.MOVIE else Title.TV, o.optString("reason").trim())
-        }
-    } catch (_: Exception) {
-        emptyList()
     }
 
     /** The title it means, from the databases: by name, and within a year of its date. */
-    private fun find(context: Context, named: Named): Title? {
+    private fun find(context: Context, named: Gemini.Named): Title? {
         val kind = if (named.type == Title.MOVIE) TrackerOnline.Kind.MOVIES else TrackerOnline.Kind.TV
         return TrackerOnline.search(context, named.title, kind).map { it.title }.filter { t ->
             val year = t.year?.toIntOrNull()
