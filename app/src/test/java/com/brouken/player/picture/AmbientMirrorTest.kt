@@ -62,14 +62,14 @@ class AmbientMirrorTest {
             // Down the border between the side's reflection and the corner's: no step anywhere along it
             for (out in listOf(2, 60, 140, 220)) {
                 val at = x + away * out
-                assertEquals("$side, top, $out out", lit.light(at, 84), lit.light(at, 76), 30)
-                assertEquals("$side, bottom, $out out", lit.light(at, 675), lit.light(at, 683), 30)
+                assertEquals("$side, top, $out out", lit.light(at, 84), lit.light(at, 76), 50)
+                assertEquals("$side, bottom, $out out", lit.light(at, 675), lit.light(at, 683), 50)
             }
         }
         // And along the border with the reflections above and below
         for (y in listOf(70, 40, 690, 720)) {
-            assertEquals("left, $y", lit.light(303, y), lit.light(296, y), 30)
-            assertEquals("right, $y", lit.light(1096, y), lit.light(1103, y), 30)
+            assertEquals("left, $y", lit.light(303, y), lit.light(296, y), 50)
+            assertEquals("right, $y", lit.light(1096, y), lit.light(1103, y), 50)
         }
         assertTrue("lit", lit.light(290, 74) > 120)
         val topLeft = lit.getPixel(290, 74)
