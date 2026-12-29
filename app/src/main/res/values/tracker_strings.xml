@@ -223,6 +223,8 @@
     <string name="tracker_ai_search_instead">Search instead</string>
     <string name="tracker_ai_thinking">Choosing from what you’ve watched…</string>
     <string name="tracker_ai_thinking_more">Choosing new ones…</string>
+    <string name="tracker_ai_slow">Gemini is slow to answer right now. Still trying…</string>
+    <string name="tracker_ai_busy">Gemini is too busy to answer right now. Try again in a few minutes.</string>
     <string name="tracker_ai_failed">Gemini said no: %1$s</string>
     <string name="tracker_ai_offline">Couldn’t reach Gemini. Check your connection.</string>
     <string name="tracker_ai_limit">That’s all Gemini gives for free today. It starts again at midnight, Pacific time.</string>
