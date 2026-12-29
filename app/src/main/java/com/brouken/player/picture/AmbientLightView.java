@@ -5,9 +5,11 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Region;
@@ -870,34 +872,51 @@ public final class AmbientLightView extends FrameLayout {
         filter.setAlpha(255);
         canvas.drawBitmap(picture, src, video, filter);
         filter.setAlpha(Math.round(255 * brightness * 0.8f));
-        // side: 0 left, 1 top, 2 right, 3 bottom
-        for (int side = 0; side < 4; side++) {
-            final float space = side == 0 ? left : side == 1 ? top : side == 2 ? right : bottom;
-            if (space <= 2) {
-                continue;
+        // Beside it, above and below, and at the corners between those: flipped both ways there, so it goes
+        // on from the reflections on either side (a 4:3 picture smaller than the screen has bars all around)
+        for (int y = -1; y <= 1; y++) {
+            for (int x = -1; x <= 1; x++) {
+                final float spaceX = x < 0 ? left : x > 0 ? right : 0f;
+                final float spaceY = y < 0 ? top : y > 0 ? bottom : 0f;
+                if (x == 0 && y == 0 || x != 0 && spaceX <= 2 || y != 0 && spaceY <= 2) {
+                    continue;
+                }
+                final float reachX = spaceX * reach;
+                final float reachY = spaceY * reach;
+                final float edgeX = x < 0 ? video.left : video.right;
+                final float edgeY = y < 0 ? video.top : video.bottom;
+                final float l = x < 0 ? video.left - reachX : x > 0 ? video.right : video.left;
+                final float t = y < 0 ? video.top - reachY : y > 0 ? video.bottom : video.top;
+                final float r = x < 0 ? video.left : x > 0 ? video.right + reachX : video.right;
+                final float b = y < 0 ? video.top : y > 0 ? video.bottom + reachY : video.bottom;
+                final int save = canvas.saveLayer(l, t, r, b, null);
+                canvas.save();
+                // Flipped about the edge, so the picture's edge meets its reflection
+                canvas.scale(x == 0 ? 1f : -1f, y == 0 ? 1f : -1f, edgeX, edgeY);
+                canvas.drawBitmap(picture, src, video, filter);
+                canvas.restore();
+                mask.setShader(x != 0 && y != 0 ? cornerFade(edgeX, edgeY, reachX, reachY)
+                        : new LinearGradient(edgeX, edgeY, edgeX + x * reachX, edgeY + y * reachY, AWAY_COLOR, AWAY_POSITION,
+                        Shader.TileMode.CLAMP));
+                canvas.drawRect(l, t, r, b, mask);
+                mask.setShader(null);
+                canvas.restoreToCount(save);
             }
-            final float reachPx = space * reach;
-            final float l = side == 0 ? video.left - reachPx : side == 2 ? video.right : video.left;
-            final float t = side == 1 ? video.top - reachPx : side == 3 ? video.bottom : video.top;
-            final float r = side == 0 ? video.left : side == 2 ? video.right + reachPx : video.right;
-            final float b = side == 1 ? video.top : side == 3 ? video.bottom + reachPx : video.bottom;
-            final int save = canvas.saveLayer(l, t, r, b, null);
-            canvas.save();
-            // Flipped about the edge, so the picture's edge meets its reflection
-            if (side == 0) {
-                canvas.scale(-1f, 1f, video.left, 0);
-            } else if (side == 2) {
-                canvas.scale(-1f, 1f, video.right, 0);
-            } else if (side == 1) {
-                canvas.scale(1f, -1f, 0, video.top);
-            } else {
-                canvas.scale(1f, -1f, 0, video.bottom);
-            }
-            canvas.drawBitmap(picture, src, video, filter);
-            canvas.restore();
-            fadeAway(canvas, l, t, r, b, side);
-            canvas.restoreToCount(save);
         }
+    }
+
+    /** A reflection's fade: strongest at the picture's edge, gone at the reach. */
+    private static final int[] AWAY_COLOR = {Color.BLACK, 0x66000000, Color.TRANSPARENT};
+    private static final float[] AWAY_POSITION = {0f, 0.45f, 1f};
+
+    /** That fade around a corner of the picture: along both its edges the same as the reflection it meets there. */
+    static RadialGradient cornerFade(float x, float y, float reachX, float reachY) {
+        final RadialGradient fade = new RadialGradient(0f, 0f, 1f, AWAY_COLOR, AWAY_POSITION, Shader.TileMode.CLAMP);
+        final Matrix oval = new Matrix();
+        oval.setScale(reachX, reachY);
+        oval.postTranslate(x, y);
+        fade.setLocalMatrix(oval);
+        return fade;
     }
 
     /**
@@ -947,18 +966,6 @@ public final class AmbientLightView extends FrameLayout {
 
     private static int alphaBlack(float alpha) {
         return Math.round(alpha * 255) << 24;
-    }
-
-    /** A reflection's fade: strongest at the picture's edge (0 left, 1 top, 2 right, 3 bottom), gone at the reach. */
-    private void fadeAway(Canvas canvas, float l, float t, float r, float b, int side) {
-        final float x0 = side == 0 ? r : l;
-        final float y0 = side == 1 ? b : t;
-        final float x1 = side == 0 ? l : side == 2 ? r : l;
-        final float y1 = side == 1 ? t : side == 3 ? b : t;
-        mask.setShader(new LinearGradient(x0, y0, x1, y1, new int[]{Color.BLACK, 0x66000000, Color.TRANSPARENT},
-                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawRect(l, t, r, b, mask);
-        mask.setShader(null);
     }
 
     @Nullable
