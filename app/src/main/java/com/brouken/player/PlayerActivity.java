@@ -5031,7 +5031,7 @@ public class PlayerActivity extends Activity {
 
     /** The device's own brightness changed (its slider): the video stays that much brighter than it. */
     private final android.database.ContentObserver deviceBrightness =
-            new android.database.ContentObserver(new Handler(android.os.Looper.getMainLooper())) {
+            new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
         @Override
         public void onChange(boolean selfChange) {
             if (brightFor == BRIGHT && brightnessBefore < 0 && mBrightnessControl.currentBrightnessLevel == brightLevel) {
