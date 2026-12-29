@@ -711,6 +711,11 @@ public class PlayerActivity extends Activity {
                 v.post(this::layoutDock);
             }
         });
+        playerView.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                v.post(() -> updateFitLarger(false));
+            }
+        });
 
         // Prevent double tap actions in controller
         findViewById(R.id.exo_bottom_bar).setOnTouchListener((v, event) -> true);
@@ -1706,6 +1711,9 @@ public class PlayerActivity extends Activity {
             // On Android TV it is required to hide controller in this PIP change callback
             playerView.hideController();
             setSubtitleTextSizePiP();
+            stopFitAnimator();
+            fitLarger = 1f;
+            playerView.setClipChildren(true);
             playerView.setScale(1.f);
             mReceiver = new BroadcastReceiver() {
                 @Override
@@ -1742,6 +1750,7 @@ public class PlayerActivity extends Activity {
             if (mPrefs.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
                 playerView.setScale(mPrefs.scale);
             }
+            playerView.post(() -> updateFitLarger(false));
             if (mReceiver != null) {
                 unregisterReceiver(mReceiver);
                 mReceiver = null;
@@ -1886,6 +1895,7 @@ public class PlayerActivity extends Activity {
             if (ambientView != null) {
                 setupAmbientLight();
             }
+            updateFitLarger(false);
             // (upscaling may have been turned on or off, or another network or quality picked)
             if ("auto".equals(mPrefs.upscale)) {
                 upscaleTooSlow = false;
@@ -2187,8 +2197,16 @@ public class PlayerActivity extends Activity {
             } else {
                 playerView.setScale(1.f);
             }
+            if (mPrefs.mediaUri == null || !mPrefs.mediaUri.equals(builtInBarsUri)) {
+                builtInBarsUri = mPrefs.mediaUri;
+                builtInBars.reset();
+                // (pinched the last time)
+                fitByHand = mPrefs.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT;
+            }
+            stopFitAnimator();
             if (mPrefs.mediaUri != null && mPrefs.mediaUri.equals(pictureUri)) {
                 // (coming back to the app: the format picked in the panel for this video)
+                fitLarger = fitLargerNow();
                 applyPicture();
             } else {
                 pictureUri = null;
@@ -2196,6 +2214,9 @@ public class PlayerActivity extends Activity {
                 pictureAspect = 0f;
                 pictureZoom = 100;
                 playerView.setForcedAspectRatio(0f);
+                fitLarger = 1f;
+                playerView.setClipChildren(true);
+                updateFitLarger(false);
             }
             updatebuttonAspectRatioIcon();
 
@@ -2218,6 +2239,9 @@ public class PlayerActivity extends Activity {
             listenedMediaUri = mPrefs.mediaUri;
             final String rawTitle = apiTitle != null ? apiTitle : fileName;
             mediaTitle = com.brouken.player.info.MediaTitle.parse(rawTitle);
+            if (mediaTitle != null && mediaTitle.title != null && mediaTitle.title.equals(builtInBarsShow)) {
+                builtInBars.expect();
+            }
             applyAudioLanguagePreference();
             updateMediaSource();
             startTitleLookup();
@@ -4330,11 +4354,124 @@ public class PlayerActivity extends Activity {
         pictureMode = mode;
         pictureAspect = aspect;
         pictureUri = mPrefs.mediaUri;
+        if (mode == PICTURE_FIT && aspect == 0f && pictureZoom == 100) {
+            // (fitted again after sizing it by hand: the picture without its built-in bars, too)
+            fitByHand = false;
+        }
+        fitLarger = fitLargerNow();
         applyPicture();
+    }
+
+    // ---- Fit: the picture itself, without black bars that are part of the video (see BuiltInBars)
+
+    private final com.brouken.player.picture.BuiltInBars builtInBars = new com.brouken.player.picture.BuiltInBars();
+    /** The video those are of. */
+    @Nullable
+    private Uri builtInBarsUri;
+    /** The show whose bars were last counted out: its next episode has them too. */
+    @Nullable
+    private static String builtInBarsShow;
+    /** How much larger the video is shown for them; part of "Fit", which the zoom is on top of. */
+    private float fitLarger = 1f;
+    /** Pinched or zoomed with the remote: as it was left, for this video. */
+    private boolean fitByHand;
+    @Nullable
+    private android.animation.ValueAnimator fitAnimator;
+
+    private float fitLargerNow() {
+        if (!mPrefs.fitPicture || fitByHand || isInPip() || pictureMode != PICTURE_FIT || pictureAspect != 0f
+                || mPrefs.mediaUri == null || !mPrefs.mediaUri.equals(builtInBarsUri)) {
+            return 1f;
+        }
+        return builtInBars.enlarge(playerView.getPictureAspectRatio(), playerView.getWidth(), playerView.getHeight());
+    }
+
+    /** The bars, the screen or the setting changed: the video's size follows. */
+    private void updateFitLarger(boolean animate) {
+        if (ambientView != null) {
+            ambientView.setWatchShape(watchPictureShape());
+        }
+        final float larger = fitLargerNow();
+        if (Math.abs(larger - fitLarger) < 0.004f) {
+            return;
+        }
+        final View surface = playerView.getVideoSurfaceView();
+        final float before = fitLarger;
+        fitLarger = larger;
+        if (larger > 1f && mediaTitle != null) {
+            builtInBarsShow = mediaTitle.title;
+        }
+        if (!animate || surface == null || pictureZoom != 100 || playerView.getResizeMode() != AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+            applyPicture();
+            return;
+        }
+        stopFitAnimator();
+        playerView.setClipChildren(false);
+        fitAnimator = android.animation.ValueAnimator.ofFloat(before, larger);
+        fitAnimator.setDuration(300);
+        fitAnimator.addUpdateListener(animation -> {
+            playerView.setScale((float) animation.getAnimatedValue());
+            if (ambientView != null) {
+                ambientView.invalidate();
+            }
+        });
+        fitAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (fitAnimator == animation) {
+                    fitAnimator = null;
+                    applyPicture();
+                }
+            }
+        });
+        fitAnimator.start();
+    }
+
+    private void stopFitAnimator() {
+        final android.animation.ValueAnimator running = fitAnimator;
+        fitAnimator = null;
+        if (running != null) {
+            running.cancel();
+        }
+    }
+
+    /** The viewer sizes the picture (a pinch, the remote's zoom): from here on it's theirs, for this video. */
+    void pictureSizedByHand() {
+        stopFitAnimator();
+        fitByHand = true;
+        fitLarger = 1f;
+        playerView.setClipChildren(true);
+    }
+
+    /** Whether to look for bars inside the video with the ambient light off: when there's room to use. */
+    private boolean watchPictureShape() {
+        if (mPrefs.ambientAnywhere()) {
+            return true;
+        }
+        final float aspect = playerView.getPictureAspectRatio();
+        if (!mPrefs.fitPicture || fitByHand || builtInBars.isDone() || aspect <= 0 || playerView.getHeight() <= 0) {
+            return false;
+        }
+        final float screen = playerView.getWidth() / (float) playerView.getHeight();
+        return Math.min(screen / aspect, aspect / screen) < 0.98f;
+    }
+
+    /** (main thread) A reading of the bars inside the video, a few times a second. */
+    private void onBuiltInBars(float sides, float topBottom, boolean reachesSides, boolean reachesTopBottom) {
+        if (player == null || !player.isPlaying() || mPrefs.mediaUri == null || !mPrefs.mediaUri.equals(builtInBarsUri)) {
+            return;
+        }
+        if (builtInBars.read(sides, topBottom, reachesSides, reachesTopBottom, android.os.SystemClock.elapsedRealtime())
+                || builtInBars.isDone()) {
+            updateFitLarger(true);
+        }
     }
 
     /** Shows the picture as picked: its shape, how it fills the screen, and the zoom. */
     private void applyPicture() {
+        stopFitAnimator();
+        // (larger than its frame, which would cut it)
+        playerView.setClipChildren(fitLarger <= 1f);
         playerView.setForcedAspectRatio(pictureMode == PICTURE_FIT ? pictureAspect : 0f);
         final float zoom = pictureZoom / 100f;
         if (pictureMode == PICTURE_STRETCH) {
@@ -4345,12 +4482,18 @@ public class PlayerActivity extends Activity {
             playerView.setScale(zoom);
         } else if (pictureZoom == 100) {
             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
-            playerView.setScale(1f);
+            playerView.setScale(fitLarger);
         } else {
             // As pinching does: the picture's frame covers the screen and the picture is scaled from
             // its fitting size (so that a larger picture isn't cut to the fitting frame)
             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
-            playerView.setScale(fitScale() * zoom);
+            playerView.setScale(fitScale() * fitLarger * zoom);
+        }
+        final View surface = playerView.getVideoSurfaceView();
+        if (resumeStill != null && surface != null) {
+            // (the frame it was left on, over the video until it's back)
+            resumeStill.setScaleX(surface.getScaleX());
+            resumeStill.setScaleY(surface.getScaleY());
         }
         updatebuttonAspectRatioIcon();
     }
@@ -4378,7 +4521,7 @@ public class PlayerActivity extends Activity {
                     pictureZoom = Math.round(scale * 20) * 5;
                 } else {
                     pictureMode = PICTURE_FIT;
-                    pictureZoom = Math.round(scale / fitScale() * 20) * 5;
+                    pictureZoom = Math.round(scale / (fitScale() * fitLarger) * 20) * 5;
                 }
                 break;
             default:
@@ -8880,8 +9023,9 @@ public class PlayerActivity extends Activity {
         }
         ambientView.setVideoView(playerView.getVideoSurfaceView());
         ambientView.setBarsListener((vertical, horizontal) -> updateAmbientShape());
+        ambientView.setReadingListener(this::onBuiltInBars);
         ambientView.configure(currentAmbientMode(), mPrefs.ambientBrightnessFor(ambientBigScreen()), mPrefs.ambientReach,
-                mPrefs.ambientAnywhere());
+                watchPictureShape());
         applySubtitleHalo();
     }
 
@@ -8954,6 +9098,9 @@ public class PlayerActivity extends Activity {
             }
         }
         ambientAspect = aspect;
+        if (ambientView != null) {
+            ambientView.setWatchShape(watchPictureShape());
+        }
         final float give = 0.03f;
         String shape;
         if (aspect >= 1.95f + ("wide".equals(ambientShape) ? -give : give)) {
@@ -11007,6 +11154,10 @@ public class PlayerActivity extends Activity {
 
     private void scaleStart() {
         isScaling = true;
+        if (fitLarger > 1f) {
+            playerView.setScale(1f);
+        }
+        pictureSizedByHand();
         if (playerView.getResizeMode() != AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
             playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_ZOOM);
         }

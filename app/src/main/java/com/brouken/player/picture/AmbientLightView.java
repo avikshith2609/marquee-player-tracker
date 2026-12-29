@@ -145,6 +145,17 @@ public final class AmbientLightView extends FrameLayout {
 
     @Nullable
     private BarsListener barsListener;
+
+    /** Told every reading of the bars, changed or not (see {@link BuiltInBars#read}). */
+    public interface ReadingListener {
+        void onReading(float sides, float topBottom, boolean reachesSides, boolean reachesTopBottom);
+    }
+
+    @Nullable
+    private ReadingListener readingListener;
+    /** In the last reading, there was picture at the video's very edge. */
+    private boolean reachesSides;
+    private boolean reachesTopBottom;
     /** Watch for bars inside the video even with the light off: the light for another shape may be on. */
     private boolean watchShape;
     private final Paint filter = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
@@ -213,6 +224,18 @@ public final class AmbientLightView extends FrameLayout {
             barsListener.onBars(0f, 0f);
         }
         invalidate();
+    }
+
+    public void setReadingListener(@Nullable ReadingListener listener) {
+        readingListener = listener;
+    }
+
+    /** Whether to look for bars inside the video even with the light off. */
+    public void setWatchShape(boolean watch) {
+        if (watch != watchShape) {
+            watchShape = watch;
+            startLoop();
+        }
     }
 
     public void setBarsListener(@Nullable BarsListener listener) {
@@ -390,6 +413,9 @@ public final class AmbientLightView extends FrameLayout {
                 if ((oldV != barsVertical() || oldH != barsHorizontal()) && barsListener != null) {
                     barsListener.onBars(barsVertical(), barsHorizontal());
                 }
+                if (readingListener != null) {
+                    readingListener.onReading(Math.min(bar[LEFT], bar[RIGHT]), Math.min(bar[TOP], bar[BOTTOM]), reachesSides, reachesTopBottom);
+                }
             }
             if (!isOn()) {
                 return;
@@ -411,6 +437,8 @@ public final class AmbientLightView extends FrameLayout {
     private void detectBars(Bitmap frame) {
         final int w = frame.getWidth();
         final int h = frame.getHeight();
+        reachesSides = false;
+        reachesTopBottom = false;
         if (w < 32 || h < 32) {
             return;
         }
@@ -457,6 +485,7 @@ public final class AmbientLightView extends FrameLayout {
                     ? bottom + barPart(rowMean(frame, h - 1 - bottom, w), bottomInside) : bottom;
             final float pair = Math.min(topEdge, bottomEdge);
             if (pair < h * MIN_BAR) {
+                reachesTopBottom = true;
                 settle(TOP, 0f, bright, false, false, false);
                 settle(BOTTOM, 0f, bright, false, false, false);
             } else {
@@ -477,6 +506,7 @@ public final class AmbientLightView extends FrameLayout {
                     ? right + barPart(columnMean(frame, w - 1 - right, h), rightInside) : right;
             final float pair = Math.min(leftEdge, rightEdge);
             if (pair < w * MIN_BAR) {
+                reachesSides = true;
                 settle(LEFT, 0f, bright, false, false, false);
                 settle(RIGHT, 0f, bright, false, false, false);
             } else {

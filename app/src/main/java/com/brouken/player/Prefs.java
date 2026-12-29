@@ -251,6 +251,9 @@ class Prefs {
     public boolean secondSubtitlePaused = false;
     /** Liquid Glass that bends the picture (Android 13+); off: drawn glass. */
     public boolean glassEffects = true;
+    /** A video with black bars of its own is shown larger, for the picture inside them to fit the screen. */
+    public static final String FIT_PICTURE = "fitPicture";
+    public boolean fitPicture = true;
     /** Subtitles move up above the dock while it shows. */
     public boolean subtitleAboveControls = true;
     /** Lines the subtitle file puts at the top (to clear credits and signs) shown at the bottom too. */
@@ -427,6 +430,7 @@ class Prefs {
         subtitleEdge = mSharedPreferences.getInt(PREF_KEY_SUBTITLE_EDGE, subtitleEdge);
         secondSubtitlePaused = mSharedPreferences.getBoolean(PREF_KEY_SECOND_SUBTITLE_PAUSED, secondSubtitlePaused);
         glassEffects = mSharedPreferences.getBoolean(PREF_KEY_GLASS_EFFECTS, glassEffects);
+        fitPicture = mSharedPreferences.getBoolean(FIT_PICTURE, true);
         subtitleAboveControls = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_ABOVE_CONTROLS, subtitleAboveControls);
         subtitleAtBottom = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_AT_BOTTOM, subtitleAtBottom);
         tmdbKey = mSharedPreferences.getString(PREF_KEY_TMDB_KEY, "");

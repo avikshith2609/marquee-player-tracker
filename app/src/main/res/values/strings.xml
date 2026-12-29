@@ -462,6 +462,8 @@
     <string name="pref_subtitle_online">Find English subtitles online</string>
     <string name="pref_subtitle_online_summary">When a video has no English subtitles in text (only picture-based ones, like the PGS subtitles of Blu-rays, which can\'t be restyled, or none at all), English subtitles are fetched from OpenSubtitles, turned on, and timed to the video by Auto sync.</string>
     <string name="media_info_passthrough">passthrough</string>
+    <string name="pref_fit_picture">Fill the screen past built-in bars</string>
+    <string name="pref_fit_picture_summary">Many old 4:3 shows have black bars that are part of the video. The picture inside them is shown as large as the screen allows, with nothing cut off. Films that change shape are left as they are.</string>
     <string name="pref_glass_effects">Liquid Glass</string>
     <string name="pref_glass_effects_summary">The controls bend and blur the picture behind them, like Apple\'s Liquid Glass (Android 13 and later). Off: drawn glass, lighter on slower TV boxes.</string>
     <string name="subtitle_online_added">English subtitles found online</string>

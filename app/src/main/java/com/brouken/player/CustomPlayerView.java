@@ -414,11 +414,17 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
             return false;
 
         mScaleFactor = getVideoSurfaceView().getScaleX();
+        // (shown larger for its built-in bars: the pinch goes on from that size)
+        final float shown = getResizeMode() == AspectRatioFrameLayout.RESIZE_MODE_FIT ? mScaleFactor : 1f;
+        if (getContext() instanceof PlayerActivity) {
+            ((PlayerActivity) getContext()).pictureSizedByHand();
+        }
         if (getResizeMode() != AspectRatioFrameLayout.RESIZE_MODE_ZOOM) {
             canScale = false;
             setAspectRatioListener((targetAspectRatio, naturalAspectRatio, aspectRatioMismatch) -> {
                 setAspectRatioListener(null);
-                mScaleFactor = mScaleFactorFit = getScaleFit();
+                mScaleFactorFit = getScaleFit();
+                mScaleFactor = mScaleFactorFit * shown;
                 canScale = true;
             });
             getVideoSurfaceView().setAlpha(0);
