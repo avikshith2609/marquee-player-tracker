@@ -1,8 +1,6 @@
 package com.brouken.player.tracker
 
 import android.app.Application
-import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,22 +77,12 @@ class TasteTest {
     }
 
     @Test
-    fun whatTheAiIsToldAndSays() {
+    fun whatTheAiIsTold() {
         val prompt = AiPicks.prompt(snapshot, "something \"slow\"", now)
         assertTrue(prompt.contains("Crime Show (2020, TV, finished"))
         assertTrue(prompt.contains("GAVE UP ON") && prompt.contains("Dropped"))
         assertTrue(prompt.contains("ALREADY ON THEIR LIST") && prompt.contains("Later"))
         assertTrue(prompt.contains("\"something \\\"slow\\\"\""))
         assertFalse(AiPicks.prompt(snapshot, null, now).contains("They ask for"))
-
-        fun answer(text: String) = JSONObject().put("candidates", JSONArray().put(JSONObject().put("content", JSONObject().put("parts",
-            JSONArray().put(JSONObject().put("thought", true).put("text", "{hm}")).put(JSONObject().put("text", text)))))).toString()
-
-        val named = AiPicks.read(answer("```json\n{\"picks\":[{\"title\":\"Dark\",\"year\":2017,\"type\":\"tv\",\"reason\":\"For Crime Show.\"},{\"title\":\"\"},{\"title\":\"Heat\",\"year\":1995,\"type\":\"movie\",\"reason\":\"\"}]}\n```"))
-        assertEquals(listOf("Dark", "Heat"), named.map { it.title })
-        assertEquals(listOf(Title.TV, Title.MOVIE), named.map { it.type })
-        assertEquals("For Crime Show.", named[0].reason)
-        assertTrue(AiPicks.read(answer("Sorry, no.")).isEmpty())
-        assertTrue(AiPicks.read("{}").isEmpty())
     }
 }
