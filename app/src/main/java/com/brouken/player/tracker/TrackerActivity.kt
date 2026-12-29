@@ -997,6 +997,15 @@ class TrackerActivity : Activity() {
         }
         picks.forEach { rows += PickRow("$key:${it.title.id}", it) }
     }
+
+    /** Less what's been added (or said no to) since, and of the kind chosen at the top. */
+    private fun wanted(picks: List<Recommender.Pick>): List<Recommender.Pick> {
+        val s = snapshot ?: return picks
+        val mine = HashSet<String>()
+        for (t in s.shows.map { it.entry.title } + s.movies.map { it.entry.title }) {
+            t.tmdb?.let { mine += "${t.type}:$it" }
+            t.imdb?.let { mine += "${t.type}:$it" }
+        }
         val hidden = Recommender.hidden(this)
         val kind = TrackerOnline.Kind.values()[searchKind]
         return picks.filter { p ->
