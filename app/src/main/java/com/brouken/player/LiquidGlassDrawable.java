@@ -146,6 +146,14 @@ public class LiquidGlassDrawable extends Drawable {
     private boolean pressed;
     private boolean focused;
     private int alpha = 255;
+    /**
+     * It slides into place (the dock, from below the screen). A view that slides isn't drawn again as it
+     * goes, so it kept what it saw where it started, below the picture: black, until the next copy of the
+     * video, which coming back to the app is a second away. It sees what's behind the place it slides to.
+     */
+    private boolean slides;
+    /** Where on screen it was last drawn for. */
+    private final int[] drawnFor = {Integer.MIN_VALUE, Integer.MIN_VALUE};
     /** Drawn over black with no video behind (the start page): the lens, rims and body, never the drawn glass. */
     private boolean alwaysOverBlack;
 
@@ -173,8 +181,11 @@ public class LiquidGlassDrawable extends Drawable {
      * bar and time stay readable over bright scenes.
      */
     public static LiquidGlassDrawable dock(Context context, float radiusDp) {
-        return new LiquidGlassDrawable(context, GlassDrawable.clear(context, GlassDrawable.SHAPE_ROUND_RECT, radiusDp),
+        final LiquidGlassDrawable glass = new LiquidGlassDrawable(context,
+                GlassDrawable.clear(context, GlassDrawable.SHAPE_ROUND_RECT, radiusDp),
                 GlassDrawable.SHAPE_ROUND_RECT, radiusDp, 4f, 0.36f, 0x1A000000, 1.35f, 1.2f);
+        glass.slides = true;
+        return glass;
     }
 
     /** Pills and cards with text over the video: more blur and a dark tint, for legibility. */
@@ -266,7 +277,7 @@ public class LiquidGlassDrawable extends Drawable {
         final RuntimeShader lens = (RuntimeShader) shader;
 
         // The picture behind this piece of glass (with a margin for the blur), in its own coordinates
-        host.getLocationOnScreen(location);
+        seenFrom(host);
         final float left = location[0] + bounds.left;
         final float top = location[1] + bounds.top;
         renderNode.setPosition(0, 0, width + 2 * margin, height + 2 * margin);
@@ -320,6 +331,35 @@ public class LiquidGlassDrawable extends Drawable {
         canvas.translate(bounds.left - margin, bounds.top - margin);
         canvas.drawRenderNode(renderNode);
         canvas.restoreToCount(save);
+    }
+
+    /** Where on screen its view is, or for one that slides, where it comes to rest; in {@link #location}. */
+    private void locate(View host) {
+        host.getLocationOnScreen(location);
+        if (slides) {
+            location[0] -= Math.round(host.getTranslationX());
+            location[1] -= Math.round(host.getTranslationY());
+        }
+    }
+
+    /** The place on screen it's now drawn for. */
+    int[] seenFrom(View host) {
+        locate(host);
+        drawnFor[0] = location[0];
+        drawnFor[1] = location[1];
+        return location;
+    }
+
+    /** Before a frame: drawn again if its view was moved since (laid out elsewhere, which doesn't draw it either). */
+    void follow(View host) {
+        if (drawnFor[0] == Integer.MIN_VALUE) {
+            return;
+        }
+        locate(host);
+        // (a pixel either way is the slide's rounding)
+        if (Math.abs(location[0] - drawnFor[0]) > 1 || Math.abs(location[1] - drawnFor[1]) > 1) {
+            invalidateSelf();
+        }
     }
 
     @Override
