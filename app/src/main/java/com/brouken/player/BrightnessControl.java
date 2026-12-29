@@ -10,6 +10,9 @@ class BrightnessControl {
 
     public int currentBrightnessLevel = -1;
 
+    /** A step the eye sees anywhere on the scale (its levels are even to it): about two thirds more light in the middle. */
+    static final int BRIGHTER = 5;
+
     public BrightnessControl(Activity activity) {
         this.activity = activity;
     }
@@ -54,6 +57,11 @@ class BrightnessControl {
     public void setLevel(final int level) {
         currentBrightnessLevel = level;
         setScreenBrightness(level < 0 ? WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE : levelToBrightness(level));
+    }
+
+    /** The level for a video that's to be brighter than {@code level} (-1: than the screen is now). */
+    int brighterThan(final int level) {
+        return Math.min(30, (level < 0 ? deviceLevel() : level) + BRIGHTER);
     }
 
     /** The level closest to the screen's brightness now. */

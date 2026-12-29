@@ -74,11 +74,13 @@
             app:summary="@string/pref_swipe_brightness_volume_summary"
             app:title="@string/pref_swipe_brightness_volume" />
 
-        <SwitchPreferenceCompat
-            app:key="hdrBrightness"
-            app:defaultValue="false"
-            app:summary="@string/pref_hdr_brightness_summary"
-            app:title="@string/pref_hdr_brightness" />
+        <ListPreference
+            app:key="videoBrightness"
+            app:defaultValue="normal"
+            app:entries="@array/video_brightness_entries"
+            app:entryValues="@array/video_brightness_values"
+            app:title="@string/pref_video_brightness"
+            app:useSimpleSummaryProvider="true" />
 
         <SwitchPreferenceCompat
             app:key="skipSilence"

@@ -907,6 +907,7 @@ public class PlayerActivity extends Activity {
     public void onStart() {
         super.onStart();
         alive = true;
+        getContentResolver().registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, deviceBrightness);
         if (!(isTvBox && Build.VERSION.SDK_INT >= 31)) {
             updateSubtitleStyle(this);
         }
@@ -1286,6 +1287,7 @@ public class PlayerActivity extends Activity {
     public void onStop() {
         super.onStop();
         alive = false;
+        getContentResolver().unregisterContentObserver(deviceBrightness);
         pipTaps.hide();
         // The app that opened a playlist hears where things are (Home, screen off), when it asked to
         if (playlist != null && !isChangingConfigurations()) {
@@ -1701,6 +1703,7 @@ public class PlayerActivity extends Activity {
             playerView.postDelayed(widgetFrame, 600);
         }
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        brightenVideo();
 
         if (isInPictureInPictureMode) {
             // On Android TV it is required to hide controller in this PIP change callback
@@ -1874,14 +1877,12 @@ public class PlayerActivity extends Activity {
             mPrefs.loadUserPreferences();
             if (oldSwipe && !mPrefs.swipeBrightnessVolume) {
                 // (the brightness set by swiping goes: the device's own again)
-                brightnessBeforeHdr = -1;
-                if (!brightForHdr) {
+                brightnessBefore = -1;
+                if (brightFor == AS_IT_IS) {
                     mBrightnessControl.setLevel(-1);
                 }
             }
-            if (!mPrefs.hdrBrightness) {
-                brightenForHdr(false);
-            }
+            brightenVideo();
             updateSubtitleStyle(this);
             if (ambientView != null) {
                 setupAmbientLight();
@@ -2148,7 +2149,8 @@ public class PlayerActivity extends Activity {
                 @Override
                 public void onVideoInputFormatChanged(@NonNull EventTime eventTime, @NonNull Format format,
                                                       @Nullable androidx.media3.exoplayer.DecoderReuseEvaluation decoderReuseEvaluation) {
-                    brightenForHdr(isHdrVideo(format));
+                    brightFormat = format;
+                    brightenVideo();
                 }
             });
         }
@@ -2344,7 +2346,7 @@ public class PlayerActivity extends Activity {
 
     private void savePlayer() {
         if (player != null) {
-            mPrefs.updateBrightness(brightForHdr ? brightnessBeforeHdr : mBrightnessControl.currentBrightnessLevel);
+            mPrefs.updateBrightness(brightFor != AS_IT_IS ? brightnessBefore : mBrightnessControl.currentBrightnessLevel);
             mPrefs.updateOrientation();
 
             if (haveMedia) {
@@ -4988,27 +4990,55 @@ public class PlayerActivity extends Activity {
 
     /** Near the top (28 of 30). */
     private static final int HDR_BRIGHTNESS = 28;
-    private boolean brightForHdr;
-    /** The brightness set by swiping before that, or -1 for the device's own. */
-    private int brightnessBeforeHdr = -1;
+    private static final int AS_IT_IS = 0;
+    private static final int BRIGHT = 1;
+    private static final int BRIGHT_HDR = 2;
+    /** What the screen is brighter for now. */
+    private int brightFor = AS_IT_IS;
+    /** The brightness given for that, and the one set by swiping before it (-1: the device's own). */
+    private int brightLevel = -1;
+    private int brightnessBefore = -1;
+    /** The video that's judged by. */
+    @Nullable
+    private Format brightFormat;
 
     /**
-     * (From DV Player.) With "Brighter for HDR" on, HDR video starts near the screen's full brightness, and other
-     * video has what it had. Once for a video: what's set by hand after that stays.
+     * "Video brightness", as Samsung's setting of that name does for the apps on its own list: a brighter screen
+     * while a video plays (HDR near the top, as in DV Player). Once for a video: what's set by hand after that stays.
      */
-    private void brightenForHdr(boolean hdr) {
-        final boolean bright = hdr && mPrefs.hdrBrightness;
-        if (mBrightnessControl == null || bright == brightForHdr) {
+    private void brightenVideo() {
+        if (mBrightnessControl == null) {
             return;
         }
-        brightForHdr = bright;
-        if (bright) {
-            brightnessBeforeHdr = mBrightnessControl.currentBrightnessLevel;
-            mBrightnessControl.setLevel(HDR_BRIGHTNESS);
-        } else {
-            mBrightnessControl.setLevel(brightnessBeforeHdr);
+        final boolean hdr = brightFormat != null && isHdrVideo(brightFormat);
+        // (in picture in picture, the screen is another app's)
+        final int wanted = brightFormat == null || isTvBox || isInPip() || !mPrefs.brighten(hdr) ? AS_IT_IS : hdr ? BRIGHT_HDR : BRIGHT;
+        if (wanted == brightFor) {
+            return;
         }
+        if (brightFor == AS_IT_IS) {
+            brightnessBefore = mBrightnessControl.currentBrightnessLevel;
+        }
+        brightFor = wanted;
+        giveBrightness();
     }
+
+    private void giveBrightness() {
+        brightLevel = brightFor == AS_IT_IS ? brightnessBefore : brightFor == BRIGHT_HDR ? HDR_BRIGHTNESS
+                : mBrightnessControl.brighterThan(brightnessBefore);
+        mBrightnessControl.setLevel(brightLevel);
+    }
+
+    /** The device's own brightness changed (its slider): the video stays that much brighter than it. */
+    private final android.database.ContentObserver deviceBrightness =
+            new android.database.ContentObserver(new Handler(android.os.Looper.getMainLooper())) {
+        @Override
+        public void onChange(boolean selfChange) {
+            if (brightFor == BRIGHT && brightnessBefore < 0 && mBrightnessControl.currentBrightnessLevel == brightLevel) {
+                giveBrightness();
+            }
+        }
+    };
 
     /** Dolby Vision, HDR10+, HDR10 or HLG. */
     private static boolean isHdrVideo(Format format) {
@@ -8513,13 +8543,22 @@ public class PlayerActivity extends Activity {
                 Log.w("Upscaler", "shaders", e);
             }
         }
-        if (!com.brouken.player.picture.PictureAdjustments.neutral(mPrefs.picture) && !hdr(video) && !mPrefs.tunneling) {
-            effects.add(com.brouken.player.picture.PictureAdjustments.effect(mPrefs.picture));
-            signature.append("pic:").append(com.brouken.player.picture.PictureAdjustments.format(mPrefs.picture));
+        int[] picture = mPrefs.picture;
+        // (livelier with the brighter screen, unless adjusted by hand; not known yet, only if the name doesn't say HDR or 4K)
+        if (com.brouken.player.picture.PictureAdjustments.neutral(picture) && !isTvBox && mPrefs.brighten(false)
+                && (video != null || !HDR_OR_4K_NAME.matcher(mediaReleaseName != null ? mediaReleaseName : "").find())) {
+            picture = com.brouken.player.picture.PictureAdjustments.LIVELY;
+        }
+        if (!com.brouken.player.picture.PictureAdjustments.neutral(picture) && !hdr(video) && !mPrefs.tunneling) {
+            effects.add(com.brouken.player.picture.PictureAdjustments.effect(picture));
+            signature.append("pic:").append(com.brouken.player.picture.PictureAdjustments.format(picture));
         }
         nextSignature = signature.toString();
         return effects;
     }
+
+    private static final java.util.regex.Pattern HDR_OR_4K_NAME = java.util.regex.Pattern.compile(
+            "(?i)(^|[^a-z0-9])(dv|dovi|dolby[ .]?vision|hdr|hdr10|hdr10\\+|hdr10plus|hlg|2160p|4k|uhd)([^a-z0-9]|$)");
 
     private String nextSignature = "";
 

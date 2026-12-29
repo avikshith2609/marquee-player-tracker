@@ -169,7 +169,9 @@ class Prefs {
     public boolean convertDVToHdr10Plus = false;
     public boolean dvDiagnostics = false;
     /** HDR video starts near the screen's full brightness. */
-    public boolean hdrBrightness = false;
+    /** "normal", "hdr" (brighter for HDR videos) or "bright" (for all). */
+    public static final String VIDEO_BRIGHTNESS = "videoBrightness";
+    public String videoBrightness = "normal";
     public boolean mediaInfo = true;
     /** Subtitle size, relative to the size from the system caption settings (1 = 100%). */
     public float subtitleSize = 1f;
@@ -345,6 +347,22 @@ class Prefs {
         }
     }
 
+    /** "Brighter for HDR" was a switch of its own before "Video brightness". */
+    static void carryOver(SharedPreferences prefs) {
+        if (prefs.contains("hdrBrightness")) {
+            final SharedPreferences.Editor editor = prefs.edit().remove("hdrBrightness");
+            if (prefs.getBoolean("hdrBrightness", false) && !prefs.contains(VIDEO_BRIGHTNESS)) {
+                editor.putString(VIDEO_BRIGHTNESS, "hdr");
+            }
+            editor.apply();
+        }
+    }
+
+    /** Whether the screen is to be brighter for a video. */
+    public boolean brighten(boolean hdr) {
+        return "bright".equals(videoBrightness) || hdr && "hdr".equals(videoBrightness);
+    }
+
     public void loadUserPreferences() {
         autoPiP = mSharedPreferences.getBoolean(PREF_KEY_AUTO_PIP, autoPiP);
         tunneling = mSharedPreferences.getBoolean(PREF_KEY_TUNNELING, tunneling);
@@ -357,7 +375,8 @@ class Prefs {
         convertDV7ToP81 = mSharedPreferences.getBoolean(PREF_KEY_CONVERT_DV7, convertDV7ToP81);
         convertDVToHdr10Plus = mSharedPreferences.getBoolean(PREF_KEY_CONVERT_DV_HDR10PLUS, convertDVToHdr10Plus);
         dvDiagnostics = mSharedPreferences.getBoolean(PREF_KEY_DV_DIAGNOSTICS, dvDiagnostics);
-        hdrBrightness = mSharedPreferences.getBoolean("hdrBrightness", false);
+        carryOver(mSharedPreferences);
+        videoBrightness = mSharedPreferences.getString(VIDEO_BRIGHTNESS, "normal");
         mediaInfo = mSharedPreferences.getBoolean(PREF_KEY_MEDIA_INFO, mediaInfo);
         subtitleSize = mSharedPreferences.getFloat(PREF_KEY_SUBTITLE_SIZE, subtitleSize);
         subtitlePosition = mSharedPreferences.contains(PREF_KEY_SUBTITLE_POSITION)

@@ -148,6 +148,16 @@
   </string-array>
 
     <!-- The app's colors -->
+    <string-array name="video_brightness_entries">
+        <item>@string/pref_video_brightness_normal</item>
+        <item>@string/pref_video_brightness_hdr</item>
+        <item>@string/pref_video_brightness_bright</item>
+    </string-array>
+    <string-array name="video_brightness_values" translatable="false">
+        <item>normal</item>
+        <item>hdr</item>
+        <item>bright</item>
+    </string-array>
     <string-array name="app_colors_entries">
         <item>@string/tracker_colors_default</item>
         <item>@string/tracker_colors_sand</item>

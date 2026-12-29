@@ -262,7 +262,7 @@ public class SettingsActivity extends AppCompatActivity {
             }
             // A TV has no screen to swipe on or brighten, and is always landscape: its portrait ambient lights would never be used
             if (Utils.isTvBox(this.getContext())) {
-                for (String key : new String[]{"swipeLevels", "hdrBrightness"}) {
+                for (String key : new String[]{"swipeLevels", Prefs.VIDEO_BRIGHTNESS}) {
                     final Preference touch = findPreference(key);
                     if (touch != null) {
                         touch.setVisible(false);

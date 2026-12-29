@@ -32,6 +32,9 @@ public final class PictureAdjustments {
             {-18, -10, -6, 4, 28, 10, 0},
     };
 
+    /** What "Video brightness: Bright" adds to the brighter screen: half of Vivid's color. */
+    public static final int[] LIVELY = {0, 6, 14, 0, 0, 0, 0};
+
     private PictureAdjustments() {
     }
 

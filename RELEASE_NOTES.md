@@ -1,3 +1,3 @@
 <!-- Only what changes in the next version, a line or two each: it replaces what was here. Everything the app does is in README.md. -->
-- **AI picks no longer hang:** when Gemini doesn't answer, Marquee asks its smaller, less busy model after 12 seconds, and tells you if neither answers. It used to wait for minutes.
-- **Picks show up one by one** as Gemini names them, and turning the screen no longer starts the request over.
+- **Video brightness:** a new setting like Samsung's own. *Bright* makes the screen brighter and colors livelier while a video plays, then puts the screen back as it was. It's off until you turn it on.
+- **Brighter for HDR** is now part of it, as *Bright for HDR only*.

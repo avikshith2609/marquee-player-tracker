@@ -183,8 +183,10 @@
     <string name="skipped_preview">Preview skipped</string>
     <string name="pref_swipe_brightness_volume">Swipe for brightness and volume</string>
     <string name="pref_swipe_brightness_volume_summary">Swipe up or down on the left side for brightness, on the right side for volume. When off, the device\'s own brightness and volume are used.</string>
-    <string name="pref_hdr_brightness">Brighter for HDR</string>
-    <string name="pref_hdr_brightness_summary">HDR and Dolby Vision videos start near the screen\'s full brightness; other videos keep the device\'s own.</string>
+    <string name="pref_video_brightness">Video brightness</string>
+    <string name="pref_video_brightness_normal">Normal</string>
+    <string name="pref_video_brightness_hdr">Bright for HDR only</string>
+    <string name="pref_video_brightness_bright">Bright: a brighter screen and livelier colors</string>
     <string name="skipping_intro">Skipping intro</string>
     <string name="skipping_recap">Skipping recap</string>
     <string name="skipping_credits">Skipping credits</string>
