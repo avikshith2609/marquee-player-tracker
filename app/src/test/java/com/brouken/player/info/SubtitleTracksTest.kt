@@ -6,6 +6,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackGroup
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.TrackGroupArray
@@ -42,6 +43,9 @@ class SubtitleTracksTest {
     private val selector = DefaultTrackSelector(RuntimeEnvironment.getApplication()).apply {
         init({ }, DefaultBandwidthMeter.getSingletonInstance(RuntimeEnvironment.getApplication()))
     }
+
+    private val japanese = TrackGroup("japanese", Format.Builder().setId("japanese").setSampleMimeType(MimeTypes.AUDIO_AAC)
+        .setLanguage("ja").setChannelCount(2).setSampleRate(48000).build())
 
     /** The id of the subtitle the player shows, or null. */
     private fun shown(vararg subtitles: TrackGroup): String? {
@@ -86,6 +90,18 @@ class SubtitleTracksTest {
         assertEquals("es", shown(english, spanish))
         selector.setParameters(SubtitleTracks.off(selector.parameters))
         assertNull(shown(english, spanish))
+    }
+
+    /** Anime: its English subtitles are marked "forced", and the show is watched in Japanese. */
+    @Test
+    fun staysOnWhenTheSoundChangesToJapanese() {
+        val english = text("en", "en", C.SELECTION_FLAG_FORCED or C.SELECTION_FLAG_DEFAULT)
+        selector.setParameters(SubtitleTracks.asCaptions(selector.parameters, false, null))
+        assertEquals("on by itself with English sound", "en", shown(japanese, english))
+        selector.setParameters(selector.buildUponParameters().setOverrideForType(TrackSelectionOverride(japanese, 0)))
+        assertNull("as it was: off again with Japanese sound", shown(japanese, english))
+        selector.setParameters(SubtitleTracks.on(selector.parameters, english, 0))
+        assertEquals("en", shown(japanese, english))
     }
 
     @Test

@@ -2402,8 +2402,10 @@ public class PlayerActivity extends Activity {
                     mPrefs.updatePosition(player.getCurrentPosition());
                     rememberForApp(player.getCurrentPosition());
                 }
-                mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
-                        getSelectedTrack(C.TRACK_TYPE_TEXT),
+                // (left before its tracks were known: what was picked before stays, rather than "off")
+                final boolean tracksKnown = !player.getCurrentTracks().isEmpty();
+                mPrefs.updateMeta(tracksKnown ? getSelectedTrack(C.TRACK_TYPE_AUDIO) : mPrefs.audioTrackId,
+                        tracksKnown ? wantedSubtitle() : mPrefs.subtitleTrackId,
                         playerView.getResizeMode(),
                         playerView.getVideoSurfaceView().getScaleX(),
                         player.getPlaybackParameters().speed);
@@ -4052,8 +4054,38 @@ public class PlayerActivity extends Activity {
     private void rememberSubtitle() {
         if (player != null && mPrefs.mediaUri != null && mPrefs.mediaUri.equals(subtitleAutoUri)
                 && !player.getCurrentTracks().isEmpty()) {
-            subtitleLastId = getSelectedTrack(C.TRACK_TYPE_TEXT);
+            subtitleLastId = wantedSubtitle();
         }
+    }
+
+    /**
+     * The subtitle that's on, or was just turned on ("#none": off). (A moment passes until the player shows it:
+     * loaded again in between, the video went on without any.)
+     */
+    @Nullable
+    private String wantedSubtitle() {
+        final TrackSelectionParameters parameters = player.getTrackSelectionParameters();
+        if (!parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
+            for (TrackSelectionOverride override : parameters.overrides.values()) {
+                if (override.getType() == C.TRACK_TYPE_TEXT && !override.trackIndices.isEmpty()) {
+                    return override.mediaTrackGroup.getFormat(0).id;
+                }
+            }
+        }
+        return getSelectedTrack(C.TRACK_TYPE_TEXT);
+    }
+
+    /** Whether the video can be heard in English: what a subtitle marked "forced" is depends on it. */
+    private static boolean hasEnglishSound(Tracks tracks) {
+        for (Tracks.Group group : tracks.getGroups()) {
+            for (int i = 0; group.getType() == C.TRACK_TYPE_AUDIO && i < group.length; i++) {
+                final Format format = group.getTrackFormat(i);
+                if (com.brouken.player.info.SubtitleChoice.isEnglish(format.language, format.label)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -4086,6 +4118,7 @@ public class PlayerActivity extends Activity {
         Tracks.Group bestGroup = null;
         int bestIndex = -1;
         int bestScore = com.brouken.player.info.SubtitleChoice.NONE;
+        final boolean englishSound = hasEnglishSound(tracks);
         for (Tracks.Group group : tracks.getGroups()) {
             if (group.getType() != C.TRACK_TYPE_TEXT) {
                 continue;
@@ -4099,7 +4132,7 @@ public class PlayerActivity extends Activity {
                         format.sampleMimeType, format.codecs,
                         (format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0,
                         (format.selectionFlags & C.SELECTION_FLAG_DEFAULT) != 0,
-                        (format.roleFlags & C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND) != 0);
+                        (format.roleFlags & C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND) != 0, englishSound);
                 if (score > bestScore) {
                     bestScore = score;
                     bestGroup = group;
@@ -4107,9 +4140,11 @@ public class PlayerActivity extends Activity {
                 }
             }
         }
-        if (bestGroup == null || bestGroup.isTrackSelected(bestIndex)) {
+        if (bestGroup == null) {
             return;
         }
+        // (also when it's on already: the player turns one marked "forced" on with English sound, and off again
+        // when the sound changes to Japanese, as it does for a show that's watched so)
         player.setTrackSelectionParameters(com.brouken.player.info.SubtitleTracks.on(
                 player.getTrackSelectionParameters(), bestGroup.getMediaTrackGroup(), bestIndex));
     }
@@ -4217,6 +4252,7 @@ public class PlayerActivity extends Activity {
             return;
         }
         onlineSubsUri = mPrefs.mediaUri;
+        final boolean englishSound = hasEnglishSound(tracks);
         for (Tracks.Group group : tracks.getGroups()) {
             if (group.getType() != C.TRACK_TYPE_TEXT) {
                 continue;
@@ -4225,7 +4261,7 @@ public class PlayerActivity extends Activity {
                 final Format format = group.getTrackFormat(i);
                 if (group.isTrackSupported(i) && com.brouken.player.info.SubtitleChoice.isEnglishText(format.language,
                         format.label, format.sampleMimeType, format.codecs,
-                        (format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0)) {
+                        (format.selectionFlags & C.SELECTION_FLAG_FORCED) != 0, englishSound)) {
                     return;
                 }
             }
