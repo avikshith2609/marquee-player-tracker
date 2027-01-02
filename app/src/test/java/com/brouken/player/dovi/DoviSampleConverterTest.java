@@ -168,6 +168,98 @@ public class DoviSampleConverterTest {
         assertArrayEquals(second, Arrays.copyOf(fresh.getOutput(), fresh.convert(second, 0, second.length)));
     }
 
+    private static byte[] convert(DoviSampleConverter converter, byte[] sample) {
+        return Arrays.copyOf(converter.getOutput(), converter.convert(sample, 0, sample.length));
+    }
+
+    private static byte[] sei(int max, int avg) {
+        return Hdr10PlusGenerator.fromLevel1(0, max, avg).toSeiNalUnit();
+    }
+
+    @Test
+    public void framesWithoutTheFilesHdr10PlusGoOnWithItsLast() throws Exception {
+        final byte[] rpu = DoviRpuTest.assetAsNal("fel_orig.bin");
+        final int[] l1 = DoviRpuTest.parse(rpu).getLevel1();
+        final byte[] made = Hdr10PlusGenerator.fromLevel1(l1[0], l1[1], l1[2]).toSeiNalUnit();
+        final byte[] first = sei(3000, 1500);
+        final byte[] second = sei(2400, 1000);
+        final byte[] without = concat(SC4, SLICE, SC4, rpu);
+        final DoviSampleConverter converter = new DoviSampleConverter(DoviSampleConverter.Mode.HDR10_PLUS);
+
+        assertArrayEquals(concat(SC4, first, SC4, SLICE), convert(converter, concat(SC4, first, SC4, SLICE, SC4, rpu)));
+        // (before, made from Dolby Vision here: the picture got lighter or darker for these frames)
+        for (int i = 0; i < 5; i++) {
+            assertArrayEquals(concat(SC4, first, SC4, SLICE), convert(converter, without));
+        }
+        assertArrayEquals(concat(SC4, second, SC4, SLICE), convert(converter, concat(SC4, second, SC4, SLICE, SC4, rpu)));
+        assertArrayEquals(concat(SC4, second, SC4, SLICE), convert(converter, without));
+        assertEquals(0, converter.getInsertedHdr10PlusSeiCount());
+        assertEquals(6, converter.getRepeatedHdr10PlusSeiCount());
+        assertTrue(converter.keepsFileHdr10Plus());
+
+        // Another place in the file: what the last frames said isn't about these
+        converter.onSeek();
+        assertArrayEquals(concat(SC4, SLICE), convert(converter, without));
+        assertArrayEquals(concat(SC4, first, SC4, SLICE), convert(converter, concat(SC4, first, SC4, SLICE, SC4, rpu)));
+
+        // None for a long time: it has no more of its own
+        for (int i = 0; i < 720; i++) {
+            assertArrayEquals(concat(SC4, first, SC4, SLICE), convert(converter, without));
+        }
+        assertArrayEquals(concat(SC4, made, SC4, SLICE), convert(converter, without));
+        assertArrayEquals(concat(SC4, made, SC4, SLICE), convert(converter, without));
+    }
+
+    @Test
+    public void dolbyVisionInsteadOfTheFilesHdr10Plus() throws Exception {
+        final byte[] rpu = DoviRpuTest.assetAsNal("fel_orig.bin");
+        final int[] l1 = DoviRpuTest.parse(rpu).getLevel1();
+        final byte[] made = Hdr10PlusGenerator.fromLevel1(l1[0], l1[1], l1[2]).toSeiNalUnit();
+        final DoviSampleConverter converter = new DoviSampleConverter(DoviSampleConverter.Mode.HDR10_PLUS,
+                DoviSampleConverter.SceneData.DOLBY_VISION);
+        assertArrayEquals(concat(SC4, VPS, SC4, made, SC4, SLICE),
+                convert(converter, concat(SC4, VPS, SC4, sei(3000, 1500), SC4, SLICE, SC4, rpu)));
+        assertArrayEquals(concat(SC4, made, SC4, SLICE), convert(converter, concat(SC4, SLICE, SC4, rpu)));
+        assertEquals(1, converter.getExistingHdr10PlusSeiCount());
+        assertFalse(converter.keepsFileHdr10Plus());
+        assertFalse(converter.isLastHdr10PlusFromFile());
+    }
+
+    @Test
+    public void plainHdr10HasNoSceneData() throws Exception {
+        final byte[] rpu = DoviRpuTest.assetAsNal("fel_orig.bin");
+        final DoviSampleConverter converter = new DoviSampleConverter(DoviSampleConverter.Mode.HDR10_PLUS,
+                DoviSampleConverter.SceneData.NONE);
+        assertArrayEquals(concat(SC4, PREFIX_SEI, SC4, SLICE),
+                convert(converter, concat(SC4, PREFIX_SEI, SC4, sei(3000, 1500), SC4, SLICE, SC4, EL, SC4, rpu)));
+        assertArrayEquals(concat(SC4, SLICE), convert(converter, concat(SC4, SLICE, SC4, rpu)));
+        assertEquals(0, converter.getInsertedHdr10PlusSeiCount());
+        assertEquals(1, converter.getExistingHdr10PlusSeiCount());
+    }
+
+    /** The mastering display (137) and light level (144) can be in the same SEI as the HDR10+. */
+    @Test
+    public void otherMessagesInTheSameSeiStay() {
+        final byte[] light = {(byte) 0x90, 0x04, 0x03, (byte) 0xE8, 0x01, (byte) 0x90};
+        final byte[] display = {(byte) 0x89, 0x02, 0x11, 0x22};
+        final byte[] header = {0x4E, 0x01};
+        final byte[] end = {(byte) 0x80};
+        final byte[] own = sei(3000, 1500);
+        final byte[] rbsp = DoviRpu.clearEmulationPrevention(own, 2, own.length - 2);
+        final byte[] message = Arrays.copyOf(rbsp, rbsp.length - 1);
+
+        final byte[] bundled = DoviRpu.addEmulationPrevention(concat(header, display, message, light, end));
+        assertTrue(Hdr10PlusMetadata.isHdr10PlusSei(bundled, 0, bundled.length));
+        assertArrayEquals(own, Hdr10PlusMetadata.onlyHdr10Plus(bundled, 0, bundled.length));
+        assertArrayEquals(DoviRpu.addEmulationPrevention(concat(header, display, light, end)),
+                Hdr10PlusMetadata.withoutHdr10Plus(bundled, 0, bundled.length));
+        final byte[] last = DoviRpu.addEmulationPrevention(concat(header, light, message, end));
+        assertArrayEquals(DoviRpu.addEmulationPrevention(concat(header, light, end)),
+                Hdr10PlusMetadata.withoutHdr10Plus(last, 0, last.length));
+        assertEquals(null, Hdr10PlusMetadata.withoutHdr10Plus(own, 0, own.length));
+        assertEquals(null, Hdr10PlusMetadata.onlyHdr10Plus(PREFIX_SEI, 0, PREFIX_SEI.length));
+    }
+
     @Test
     public void largeSampleGrowsOutputBuffer() {
         final byte[] big = new byte[1024 * 1024];

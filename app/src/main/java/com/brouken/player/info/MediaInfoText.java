@@ -261,7 +261,8 @@ public final class MediaInfoText {
             case "HDR10+ converted":
                 return "HDR10+" + SEPARATOR + "converted from Dolby Vision";
             case "HDR10+ original":
-                return "HDR10+";
+                // (with both in the file, which of them is used)
+                return dolbyVisionSource ? "HDR10+" + SEPARATOR + "from the file" : "HDR10+";
             case "HDR10":
                 return dolbyVisionSource ? "HDR10" + SEPARATOR + "Dolby Vision base layer" : "HDR10";
             default:

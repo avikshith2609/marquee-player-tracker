@@ -1424,6 +1424,14 @@ public class PlayerActivity extends Activity {
     @SuppressLint("GestureBackNavigation")
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (resumeChoice != null && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            // Asked whether to resume: the keys are for the two buttons, and play is resume
+            if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
+                answerResume(false);
+                return true;
+            }
+            return super.onKeyDown(keyCode, event);
+        }
         // Remote: the Info (or Guide) button shows the details screen right away, playing or paused,
         // and closes it again
         if (isInfoKey(keyCode)) {
@@ -1661,7 +1669,7 @@ public class PlayerActivity extends Activity {
             return true;
         }
 
-        if (isTvBox && !controllerVisibleFully) {
+        if (isTvBox && !controllerVisibleFully && resumeChoice == null) {
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
                 onKeyDown(event.getKeyCode(), event);
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
@@ -1983,7 +1991,8 @@ public class PlayerActivity extends Activity {
                 .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE);
         // Dolby Vision profile 7 -> 8.1 conversion wraps the extractors, see DoviConvertingExtractorsFactory
         // (HDR10+ for devices without Dolby Vision takes precedence over profile 7 -> 8.1)
-        final DoviSampleConverter.Mode doviMode = mPrefs.convertDVToHdr10Plus
+        final DoviSampleConverter.SceneData sceneData = mPrefs.sceneData();
+        final DoviSampleConverter.Mode doviMode = mPrefs.convertDVToHdr10Plus || sceneData != DoviSampleConverter.SceneData.FILE
                 ? DoviSampleConverter.Mode.HDR10_PLUS
                 : mPrefs.convertDV7ToP81 ? DoviSampleConverter.Mode.PROFILE_8_1 : null;
         // (with no conversion the wrapper only looks for HDR10+ metadata, for the media info panel)
@@ -1991,7 +2000,7 @@ public class PlayerActivity extends Activity {
         // (always: it also reads which audio tracks carry Dolby Atmos, for the Audio panel)
         // (innermost: Matroska videos without an index can be sought in too, see UnindexedMatroska)
         final ExtractorsFactory baseExtractorsFactory = new DoviConvertingExtractorsFactory(
-                new com.brouken.player.mkv.UnindexedMatroskaFactory(defaultExtractorsFactory), doviMode);
+                new com.brouken.player.mkv.UnindexedMatroskaFactory(defaultExtractorsFactory), doviMode, sceneData);
         // Subtitle AutoSync (from Nuvio) also uses the video's built-in subtitles seen while playing
         // Last, what the link returned when it's no media file: a playlist without extension (played again as
         // HLS or DASH, see maybePlayAsPlaylist) or a web page
@@ -2274,6 +2283,7 @@ public class PlayerActivity extends Activity {
             }
             // Started before: resume, start over, or ask once it shows
             decideResume();
+            playerView.setQuiet(askResumeAt != C.TIME_UNSET);
             player.setMediaItem(lastMediaItem, mPrefs.getPosition());
             setupVideoEffects();
 
@@ -2357,6 +2367,12 @@ public class PlayerActivity extends Activity {
 
         player.addListener(playerListener);
         player.prepare();
+        if (haveMedia && askResumeAt != C.TIME_UNSET) {
+            // (the first thing: over its title as it loads)
+            showResumeChoice(askResumeAt);
+        } else {
+            hideResumeChoice();
+        }
 
         if (restorePlayState) {
             restorePlayState = false;
@@ -2435,7 +2451,9 @@ public class PlayerActivity extends Activity {
         hidePauseScreen();
         hideParentalGuide();
         playerView.removeCallbacks(loadingScreenShow);
-        hideLoadingScreen();
+        if (resumeChoice == null) {
+            hideLoadingScreen();
+        }
         if (parentalGuideHandle != null) {
             parentalGuideHandle.cancel();
         }
@@ -4816,7 +4834,8 @@ public class PlayerActivity extends Activity {
                                 ? upscaleQualityOn : com.brouken.player.picture.upscale.Upscaler.Quality.STANDARD)));
             }
             final boolean dolbyVisionSource = MimeTypes.VIDEO_DOLBY_VISION.equals(video.sampleMimeType)
-                    || DoviConvertingExtractorsFactory.isHdr10PlusFormat(video);
+                    || DoviConvertingExtractorsFactory.isHdr10PlusFormat(video)
+                    || DoviConvertingExtractorsFactory.isPlainHdr10Format(video);
             hdrRow = com.brouken.player.info.MediaInfoText.hdr(hdrFormatLabel(video), dolbyVisionSource);
         }
         if (audio != null) {
@@ -5239,7 +5258,7 @@ public class PlayerActivity extends Activity {
                 || MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType);
         if (DoviConvertingExtractorsFactory.isHdr10PlusFormat(format)) {
             final DoviSampleConverter converter = DoviConvertingExtractorsFactory.getLastActiveConverter();
-            if (converter != null && converter.getExistingHdr10PlusSeiCount() > 0) {
+            if (converter != null && converter.keepsFileHdr10Plus()) {
                 return "HDR10+ original";
             }
             if (converter != null && converter.getInsertedHdr10PlusSeiCount() > 0) {
@@ -5485,7 +5504,8 @@ public class PlayerActivity extends Activity {
             if (isPlaying) {
                 // (sought back into it after its end)
                 playbackFinished = false;
-                // Played (the play button, or the choice itself): the question is answered
+                // Played some other way (a headset's button, the other one in the room): that's an answer too
+                askResumeAt = C.TIME_UNSET;
                 hideResumeChoice();
             }
             playerView.setKeepScreenOn(isPlaying);
@@ -5531,7 +5551,10 @@ public class PlayerActivity extends Activity {
                 }
             } else {
                 playerView.removeCallbacks(loadingScreenShow);
-                hideLoadingScreen();
+                if (resumeChoice == null) {
+                    hideLoadingScreen();
+                }
+                // (asked whether to resume: its artwork and title stay behind the question)
             }
             boolean isNearEnd = false;
             final long duration = player.getDuration();
@@ -5548,10 +5571,6 @@ public class PlayerActivity extends Activity {
                 frameRenderedUri = mPrefs.mediaUri;
                 playlistPlayed = true;
                 checkVideoEffects();
-                if (askResumeAt != C.TIME_UNSET) {
-                    showResumeChoice(askResumeAt);
-                    askResumeAt = C.TIME_UNSET;
-                }
                 // The length is known now: the segments in it, the lookup's second wave, the chapters
                 rebuildSkip();
                 maybeFetchSegmentsOnline();
@@ -5559,7 +5578,9 @@ public class PlayerActivity extends Activity {
 
                 if (videoLoading) {
                     videoLoading = false;
-                    startParentalGuide();
+                    if (askResumeAt == C.TIME_UNSET) {
+                        startParentalGuide();
+                    }
 
                     if (mPrefs.orientation == Utils.Orientation.UNSPECIFIED) {
                         mPrefs.orientation = Utils.getNextOrientation(mPrefs.orientation);
@@ -5639,6 +5660,12 @@ public class PlayerActivity extends Activity {
                     }
 
                     updateLoading(false);
+                    if (resumeChoice != null) {
+                        resumeChoice.bringToFront();
+                        if (!resumeChoice.hasFocus()) {
+                            resumeChoice.requestFocus();
+                        }
+                    }
 
                     if (mPrefs.speed <= 0.99f || mPrefs.speed >= 1.01f) {
                         player.setPlaybackSpeed(mPrefs.speed);
@@ -5669,10 +5696,15 @@ public class PlayerActivity extends Activity {
                     }
                     // The file or stream could not be read: say why instead of stopping silently
                     releasePlayer(false);
+                    final boolean asked = resumeChoice != null;
+                    hideResumeChoice();
                     if (controllerVisible && controllerVisibleFully) {
                         showError(exoPlaybackException);
                     } else {
                         errorToShow = exoPlaybackException;
+                        if (asked) {
+                            playerView.showController();
+                        }
                     }
                     return;
                 }
@@ -5682,10 +5714,15 @@ public class PlayerActivity extends Activity {
                 if (maybeDropUpscaling(exoPlaybackException)) {
                     return;
                 }
+                final boolean asked = resumeChoice != null;
+                hideResumeChoice();
                 if (controllerVisible && controllerVisibleFully) {
                     showError(exoPlaybackException);
                 } else {
                     errorToShow = exoPlaybackException;
+                    if (asked) {
+                        playerView.showController();
+                    }
                 }
             }
         }
@@ -6160,6 +6197,10 @@ public class PlayerActivity extends Activity {
         } else {
             // (the picture-in-picture window resized)
             setSubtitleTextSizePiP(newConfig);
+        }
+        if (resumeChoice != null) {
+            // (its place depends on the screen's shape)
+            showResumeChoice(askResumeAt);
         }
         updateSubtitleViewMargin();
         // again once the player has its new size
@@ -6843,7 +6884,7 @@ public class PlayerActivity extends Activity {
         final View shade = screen.findViewById(R.id.ncp_loading_shade);
         final android.widget.ImageView logo = screen.findViewById(R.id.ncp_loading_logo);
         final TextView title = screen.findViewById(R.id.ncp_loading_title);
-        if (frameRendered) {
+        if (frameRendered && resumeChoice == null) {
             // The stream stalls: over the paused picture
             screen.setBackgroundColor(0xA6000000);
             backdrop.setVisibility(View.GONE);
@@ -7217,7 +7258,7 @@ public class PlayerActivity extends Activity {
     private void schedulePauseScreen() {
         playerView.removeCallbacks(pauseScreenShow);
         if (player != null && haveMedia && !player.isPlaying() && player.getPlaybackState() == Player.STATE_READY
-                && !playbackFinished) {
+                && !playbackFinished && resumeChoice == null) {
             playerView.postDelayed(pauseScreenShow, PAUSE_SCREEN_DELAY_MS);
         }
     }
@@ -8123,13 +8164,21 @@ public class PlayerActivity extends Activity {
     @Nullable
     private Uri resumeSettledUri;
     @Nullable
-    private LinearLayout resumeChoice;
+    private FrameLayout resumeChoice;
 
     /** Before the video loads: resume, start over, or ask (Prism Player's own saved places, or when the app asks). */
     private void decideResume() {
-        askResumeAt = C.TIME_UNSET;
         final Uri video = mPrefs.mediaUri;
-        if (video == null || video.equals(resumeSettledUri) || applyingRoomMedia) {
+        if (video != null && video.equals(resumeSettledUri) && !applyingRoomMedia) {
+            if (askResumeAt != C.TIME_UNSET) {
+                // Loaded again before it was answered (back in the app, or for the picture): it still waits
+                play = false;
+                restorePlayState = false;
+            }
+            return;
+        }
+        askResumeAt = C.TIME_UNSET;
+        if (video == null || applyingRoomMedia) {
             return;
         }
         resumeSettledUri = video;
@@ -8271,42 +8320,107 @@ public class PlayerActivity extends Activity {
         });
     }
 
-    /** Two glass pills over the paused picture: Resume at 12:34, Start over. */
+    /**
+     * Two glass buttons: Resume from 12:34, Start over. The first thing there is, under the video's title and
+     * over its artwork (the loading screen, which stays), with nothing else on screen (the controls were under
+     * them before) and nothing playing until one is picked. Back leaves, as always.
+     */
     private void showResumeChoice(long position) {
-        hideResumeChoice();
+        final boolean there = resumeChoice != null;
+        if (there) {
+            ((ViewGroup) resumeChoice.getParent()).removeView(resumeChoice);
+        }
+        final FrameLayout screen = new FrameLayout(this);
+        // (touches stop here)
+        screen.setClickable(true);
+
+        final android.util.DisplayMetrics metrics = getResources().getDisplayMetrics();
         final LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
+        // (a narrow phone held upright: one above the other)
+        final boolean narrow = metrics.widthPixels < Utils.dpToPx(430);
+        row.setOrientation(narrow ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         row.setGravity(android.view.Gravity.CENTER);
         final TextView resume = resumePill(getString(R.string.resume_from, Utils.formatMilis(position)), true);
         final TextView over = resumePill(getString(R.string.resume_start_over), false);
-        resume.setOnClickListener(v -> {
-            hideResumeChoice();
-            if (player != null) {
-                player.play();
-                playerView.hideController();
-            }
-        });
-        over.setOnClickListener(v -> {
-            hideResumeChoice();
-            if (player != null) {
-                player.seekTo(0);
-                player.play();
-                playerView.hideController();
-            }
-        });
+        // (a remote goes between these two only)
+        resume.setId(View.generateViewId());
+        over.setId(View.generateViewId());
+        for (TextView pill : new TextView[]{resume, over}) {
+            pill.setNextFocusLeftId(narrow ? pill.getId() : resume.getId());
+            pill.setNextFocusRightId(narrow ? pill.getId() : over.getId());
+            pill.setNextFocusUpId(narrow ? resume.getId() : pill.getId());
+            pill.setNextFocusDownId(narrow ? over.getId() : pill.getId());
+        }
+        resume.setOnClickListener(v -> answerResume(false));
+        over.setOnClickListener(v -> answerResume(true));
         final LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        gap.setMarginEnd(Utils.dpToPx(14));
+        gap.setMarginEnd(narrow ? 0 : Utils.dpToPx(14));
+        gap.bottomMargin = narrow ? Utils.dpToPx(12) : 0;
         row.addView(resume, gap);
         row.addView(over);
         final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER_HORIZONTAL | android.view.Gravity.BOTTOM);
-        params.bottomMargin = Utils.dpToPx(isTvBox ? 150 : 130);
-        ((ViewGroup) findViewById(android.R.id.content)).addView(row, params);
-        resumeChoice = row;
-        row.setAlpha(0f);
-        row.animate().alpha(1f).setDuration(200).start();
+                ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER);
+        // Under the title or logo in the middle (up to 180 dp high, see showLoadingScreen), on any screen
+        final int half = Utils.dpToPx(narrow ? 52 : 24);
+        params.topMargin = Math.max(0, Math.min(Utils.dpToPx(104) + half, metrics.heightPixels / 2 - half - Utils.dpToPx(16)));
+        screen.addView(row, params);
+
+        if (!isTvBox) {
+            final ImageButton back = new ImageButton(this);
+            back.setImageResource(R.drawable.ncp_back);
+            back.setContentDescription(getString(R.string.button_back));
+            back.setBackground(LiquidGlassDrawable.clear(this, GlassDrawable.SHAPE_OVAL, 0));
+            GlassDrawable.makePressable(back);
+            back.setScaleType(ImageView.ScaleType.CENTER);
+            back.setOnClickListener(v -> onBackPressed());
+            final FrameLayout.LayoutParams backParams = new FrameLayout.LayoutParams(Utils.dpToPx(46), Utils.dpToPx(46),
+                    android.view.Gravity.TOP | android.view.Gravity.START);
+            backParams.setMargins(Utils.dpToPx(12), Utils.dpToPx(12), 0, 0);
+            screen.addView(back, backParams);
+            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(screen, (v, insets) -> {
+                final androidx.core.graphics.Insets bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()
+                        | androidx.core.view.WindowInsetsCompat.Type.displayCutout());
+                back.setTranslationX(bars.left);
+                back.setTranslationY(bars.top);
+                return insets;
+            });
+        }
+
+        ((ViewGroup) findViewById(android.R.id.content)).addView(screen, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        androidx.core.view.ViewCompat.requestApplyInsets(screen);
+        resumeChoice = screen;
+        playerView.setQuiet(true);
+        if (playerView.getSubtitleView() != null) {
+            playerView.getSubtitleView().setAlpha(0f);
+        }
+        if (!there) {
+            row.setAlpha(0f);
+            row.animate().alpha(1f).setDuration(200).start();
+        }
         resume.requestFocus();
+    }
+
+    private void answerResume(boolean startOver) {
+        askResumeAt = C.TIME_UNSET;
+        hideResumeChoice();
+        if (player == null) {
+            return;
+        }
+        if (startOver) {
+            hideResumeStill();
+            player.seekTo(0);
+            mPrefs.updatePosition(0);
+        }
+        if (videoLoading) {
+            // (played once it's loaded, as any video is)
+            play = true;
+        } else {
+            player.play();
+            playerView.hideController();
+            startParentalGuide();
+        }
     }
 
     private TextView resumePill(String text, boolean primary) {
@@ -8328,7 +8442,14 @@ public class PlayerActivity extends Activity {
         if (resumeChoice != null) {
             ((ViewGroup) resumeChoice.getParent()).removeView(resumeChoice);
             resumeChoice = null;
+            if (playerView.getSubtitleView() != null) {
+                playerView.getSubtitleView().setAlpha(1f);
+            }
+            if (player == null || player.getPlaybackState() != Player.STATE_BUFFERING) {
+                hideLoadingScreen();
+            }
         }
+        playerView.setQuiet(false);
     }
 
     // ---- Volume above 100 % (app volume, on top of the device's)
@@ -8544,6 +8665,7 @@ public class PlayerActivity extends Activity {
                 || video.codecs.startsWith("dav1")))
                 || DoviConvertingExtractorsFactory.isConvertedFormat(video)
                 || DoviConvertingExtractorsFactory.isHdr10PlusFormat(video)
+                || DoviConvertingExtractorsFactory.isPlainHdr10Format(video)
                 // HDR10+ of its own (not from Dolby Vision): seen in the first frames, or in the name
                 || (MimeTypes.VIDEO_H265.equals(video.sampleMimeType)
                 && (DoviConvertingExtractorsFactory.getLastObservedHdr10Plus() == 1
@@ -9211,6 +9333,8 @@ public class PlayerActivity extends Activity {
             popup.addHint(getString(R.string.picture_adjust_tunneling));
         }
 
+        addSceneData(popup);
+
         popup.addDivider();
         popup.addHeader(getString(R.string.ambient_light));
         final ControlsPopup.Group lights = popup.newGroup();
@@ -9247,6 +9371,46 @@ public class PlayerActivity extends Activity {
         popup.addAction(getString(R.string.ambient_settings), sub(lookLabel, lookPanel, () -> showAmbientPopup(anchor)));
         popup.addHint(getString(R.string.ambient_hint));
         showControlsPopup(popup, anchor);
+    }
+
+    /** An HDR video that says how bright each scene is: whose word to take, or none. */
+    private void addSceneData(ControlsPopup popup) {
+        final Format video = player != null ? player.getVideoFormat() : null;
+        if (video == null || MimeTypes.VIDEO_DOLBY_VISION.equals(DoviRenderersFactory.getLastVideoCodecMimeType())) {
+            return;
+        }
+        final DoviSampleConverter.SceneData picked = mPrefs.sceneData();
+        final boolean converting = DoviConvertingExtractorsFactory.isHdr10PlusFormat(video);
+        final DoviSampleConverter converter = converting || picked != DoviSampleConverter.SceneData.FILE
+                ? DoviConvertingExtractorsFactory.getLastActiveConverter() : null;
+        final boolean own = converter != null ? converter.getExistingHdr10PlusSeiCount() > 0
+                : DoviConvertingExtractorsFactory.getLastObservedHdr10Plus() == 1;
+        final boolean dolby = converter != null ? converter.getConvertedRpuCount() > 0
+                : MimeTypes.VIDEO_DOLBY_VISION.equals(video.sampleMimeType)
+                && DoviSampleConverter.isProfile7Or8Codecs(video.codecs);
+        if (!own && !converting && picked == DoviSampleConverter.SceneData.FILE) {
+            return;
+        }
+        popup.addDivider();
+        popup.addHeader(getString(R.string.scene_data));
+        final ControlsPopup.Group from = popup.newGroup();
+        popup.addLiveOption(from, getString(own ? R.string.scene_data_file : R.string.scene_data_dolby), null,
+                picked == DoviSampleConverter.SceneData.FILE, () -> pickSceneData(DoviSampleConverter.SceneData.FILE));
+        if (own && dolby) {
+            popup.addLiveOption(from, getString(R.string.scene_data_dolby), null, picked == DoviSampleConverter.SceneData.DOLBY_VISION,
+                    () -> pickSceneData(DoviSampleConverter.SceneData.DOLBY_VISION));
+        }
+        popup.addLiveOption(from, getString(R.string.scene_data_none), null, picked == DoviSampleConverter.SceneData.NONE,
+                () -> pickSceneData(DoviSampleConverter.SceneData.NONE));
+        popup.addHint(getString(R.string.scene_data_hint));
+    }
+
+    private void pickSceneData(DoviSampleConverter.SceneData data) {
+        if (data != mPrefs.sceneData()) {
+            mPrefs.setSceneData(data);
+            // (it's read from the file as it loads)
+            reloadForPicture();
+        }
     }
 
     private void showUpscalePopup(View anchor) {
@@ -10344,7 +10508,8 @@ public class PlayerActivity extends Activity {
     }
 
     private void updateSkipButton() {
-        if (player == null || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode())) {
+        if (player == null || resumeChoice != null
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode())) {
             hideSkipButton();
             return;
         }
@@ -10992,7 +11157,7 @@ public class PlayerActivity extends Activity {
         } else {
             loadingProgressBar.setVisibility(View.GONE);
             exoPlayPause.setVisibility(View.VISIBLE);
-            if (focusPlay) {
+            if (focusPlay && resumeChoice == null) {
                 focusPlay = false;
                 exoPlayPause.requestFocus();
             }

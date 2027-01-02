@@ -263,7 +263,10 @@ public final class Hdr10PlusMetadata {
      * user_data_registered_itu_t_t35 message, like hdr10plus_tool's encode_hdr10plus_nal.
      */
     byte[] toSeiNalUnit() {
-        final byte[] payload = encode();
+        return seiNalUnit(encode());
+    }
+
+    private static byte[] seiNalUnit(byte[] payload) {
         final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(payload.length + 8);
         out.write(NAL_SEI_PREFIX << 1); // forbidden_zero_bit, nal_unit_type, nuh_layer_id (msb)
         out.write(0x01); // nuh_layer_id (lsb) = 0, nuh_temporal_id_plus1 = 1
@@ -287,7 +290,7 @@ public final class Hdr10PlusMetadata {
             return false;
         }
         final byte[] rbsp = DoviRpu.clearEmulationPrevention(data, offset + 2, length - 2);
-        return findHdr10PlusPayload(rbsp) != null;
+        return findHdr10PlusPayload(rbsp, 0) != null;
     }
 
     /** Parses the HDR10+ metadata of a prefix SEI NAL unit (without start code), or returns null. */
@@ -296,7 +299,7 @@ public final class Hdr10PlusMetadata {
             return null;
         }
         final byte[] rbsp = DoviRpu.clearEmulationPrevention(data, offset + 2, length - 2);
-        final int[] payload = findHdr10PlusPayload(rbsp);
+        final int[] payload = findHdr10PlusPayload(rbsp, 0);
         if (payload == null) {
             return null;
         }
@@ -307,10 +310,61 @@ public final class Hdr10PlusMetadata {
         }
     }
 
-    /** Returns {offset, size} of the HDR10+ user_data_registered_itu_t_t35 payload in a SEI RBSP. */
-    private static int[] findHdr10PlusPayload(byte[] rbsp) {
+    /** The HDR10+ message of a prefix SEI NAL unit as it is, in a NAL unit of its own; null when it has none. */
+    static byte[] onlyHdr10Plus(byte[] data, int offset, int length) {
+        if (length < 3 || ((data[offset] >> 1) & 0x3F) != NAL_SEI_PREFIX) {
+            return null;
+        }
+        final byte[] rbsp = DoviRpu.clearEmulationPrevention(data, offset + 2, length - 2);
+        final int[] payload = findHdr10PlusPayload(rbsp, 0);
+        return payload == null || payload[0] + payload[1] > rbsp.length ? null
+                : seiNalUnit(Arrays.copyOfRange(rbsp, payload[0], payload[0] + payload[1]));
+    }
+
+    /**
+     * A prefix SEI NAL unit without its HDR10+ messages; null when nothing else is in it. (The mastering
+     * display and light level can be in the same one.)
+     */
+    static byte[] withoutHdr10Plus(byte[] data, int offset, int length) {
+        final byte[] rbsp = DoviRpu.clearEmulationPrevention(data, offset + 2, length - 2);
+        final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(length);
+        out.write(data, offset, 2);
         int position = 0;
+        boolean others = false;
         while (position < rbsp.length && (rbsp[position] & 0xFF) != 0x80) {
+            final int[] hdr10Plus = findHdr10PlusPayload(rbsp, position);
+            // (the message it's in starts with its type and size)
+            final int end = hdr10Plus != null ? hdr10Plus[2] : messagesEnd(rbsp);
+            if (end > position) {
+                out.write(rbsp, position, end - position);
+                others = true;
+            }
+            if (hdr10Plus == null) {
+                break;
+            }
+            position = hdr10Plus[0] + hdr10Plus[1];
+        }
+        if (!others) {
+            return null;
+        }
+        out.write(0x80); // rbsp_trailing_bits
+        return DoviRpu.addEmulationPrevention(out.toByteArray());
+    }
+
+    /** Where the messages end: at the trailing bits, the last byte that isn't zero. */
+    private static int messagesEnd(byte[] rbsp) {
+        int end = rbsp.length;
+        while (end > 0 && rbsp[end - 1] == 0) {
+            end--;
+        }
+        return end > 0 && (rbsp[end - 1] & 0xFF) == 0x80 ? end - 1 : end;
+    }
+
+    /** Returns {offset, size, offset of its message} of the HDR10+ user_data_registered_itu_t_t35 payload in a SEI RBSP. */
+    private static int[] findHdr10PlusPayload(byte[] rbsp, int from) {
+        int position = from;
+        while (position < rbsp.length && (rbsp[position] & 0xFF) != 0x80) {
+            final int message = position;
             int type = 0;
             while (position < rbsp.length && (rbsp[position] & 0xFF) == 0xFF) {
                 type += 255;
@@ -334,7 +388,7 @@ public final class Hdr10PlusMetadata {
                     && (rbsp[position + 1] & 0xFF) == 0x00 && (rbsp[position + 2] & 0xFF) == TERMINAL_PROVIDER_CODE
                     && (rbsp[position + 3] & 0xFF) == 0x00 && (rbsp[position + 4] & 0xFF) == TERMINAL_PROVIDER_ORIENTED_CODE
                     && (rbsp[position + 5] & 0xFF) == APPLICATION_IDENTIFIER) {
-                return new int[]{position, size};
+                return new int[]{position, size, message};
             }
             position += size;
         }

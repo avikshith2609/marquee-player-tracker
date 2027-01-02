@@ -167,6 +167,9 @@ class Prefs {
     public boolean mapDV7ToHevc = false;
     public boolean convertDV7ToP81 = false;
     public boolean convertDVToHdr10Plus = false;
+    /** What was picked for a video's scene brightness ({@link com.brouken.player.dovi.DoviSampleConverter.SceneData}), and for which. */
+    private static final String PREF_KEY_SCENE_DATA = "sceneData";
+    private static final String PREF_KEY_SCENE_DATA_URI = "sceneDataUri";
     public boolean dvDiagnostics = false;
     /** HDR video starts near the screen's full brightness. */
     public boolean hdrBrightness = false;
@@ -831,6 +834,28 @@ class Prefs {
         mSharedPreferences.edit().putString(PREF_KEY_LANGUAGE_AUDIO, language).apply();
     }
 
+
+    /** Picked for this video, and kept until another is picked for. */
+    public void setSceneData(com.brouken.player.dovi.DoviSampleConverter.SceneData data) {
+        final SharedPreferences.Editor editor = mSharedPreferences.edit();
+        if (mediaUri == null || data == com.brouken.player.dovi.DoviSampleConverter.SceneData.FILE) {
+            editor.remove(PREF_KEY_SCENE_DATA).remove(PREF_KEY_SCENE_DATA_URI);
+        } else {
+            editor.putString(PREF_KEY_SCENE_DATA, data.name()).putString(PREF_KEY_SCENE_DATA_URI, mediaUri.toString());
+        }
+        editor.apply();
+    }
+
+    public com.brouken.player.dovi.DoviSampleConverter.SceneData sceneData() {
+        if (mediaUri != null && mediaUri.toString().equals(mSharedPreferences.getString(PREF_KEY_SCENE_DATA_URI, null))) {
+            try {
+                return com.brouken.player.dovi.DoviSampleConverter.SceneData.valueOf(mSharedPreferences.getString(PREF_KEY_SCENE_DATA, ""));
+            } catch (IllegalArgumentException ignored) {
+                // (from another version)
+            }
+        }
+        return com.brouken.player.dovi.DoviSampleConverter.SceneData.FILE;
+    }
 
     public void setPicture(String preset, int[] values) {
         picturePreset = preset;

@@ -568,6 +568,36 @@ public class CustomPlayerView extends PlayerView implements GestureDetector.OnGe
         return forcedAspectRatio > 0 ? forcedAspectRatio : videoAspectRatio;
     }
 
+    private boolean quiet;
+    private boolean autoShow = true;
+
+    /** A question is asked over the video: the controls stay away until it's answered. */
+    public void setQuiet(boolean quiet) {
+        this.quiet = quiet;
+        super.setControllerAutoShow(autoShow && !quiet);
+        final View controller = findViewById(R.id.exo_controller);
+        if (controller != null) {
+            // (they may be half in already)
+            controller.setAlpha(quiet ? 0f : 1f);
+        }
+        if (quiet) {
+            hideController();
+        }
+    }
+
+    @Override
+    public void setControllerAutoShow(boolean show) {
+        autoShow = show;
+        super.setControllerAutoShow(show && !quiet);
+    }
+
+    @Override
+    public void showController() {
+        if (!quiet) {
+            super.showController();
+        }
+    }
+
     public void setScale(final float scale) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             final View videoSurfaceView = getVideoSurfaceView();

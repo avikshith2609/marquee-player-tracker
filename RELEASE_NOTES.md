@@ -1,3 +1,4 @@
 <!-- Only what changes in the next version, a line or two each: it replaces what was here. Everything the app does is in README.md. -->
-- **Old 4:3 shows fill the screen's height:** when black bars are part of the video itself, the picture inside them is now shown as large as the screen allows, with nothing cut off. Films that change shape are left as they are, and you can turn it off in the settings.
-- **Zoomed in,** the glass controls now show the right part of the picture behind them.
+- **Resume or start over** is now the first thing you see when you open a video you started before. Nothing plays until you pick, and nothing covers the two buttons.
+- **HDR10+ steadier:** when some frames of a file come without their HDR10+ data, the brightness no longer jumps between two sources.
+- **New: HDR scene brightness,** in the player's picture menu (the sun). If dark scenes turn foggy for a moment, switch between the file's HDR10+, Dolby Vision or plain HDR10 and compare.
