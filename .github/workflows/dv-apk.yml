@@ -7,8 +7,10 @@ on:
     paths-ignore: ['**.md', '.github/ISSUE_TEMPLATE/**', 'docs/**', '.github/workflows/**', '.github/scripts/**']
   workflow_dispatch:
 
+# (the build runs other people's code, its plugins and libraries: it can't change anything here; only the
+# release job below can)
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -16,6 +18,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -116,9 +120,32 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report-${{ github.run_number }}
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
+
+  # Only builds of main go to the Releases page. Older releases are kept (with their download counts);
+  # /releases/latest points to the new one.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Marquee-1.0.${{ github.run_number }}
+          path: dist
+
       # Release text: what changed since the last release (RELEASE_NOTES.md) and how to install
       - name: Write the release text
-        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -126,24 +153,11 @@ jobs:
           if [ -n "$previous" ]; then
             git fetch --quiet --depth=1 origin "refs/tags/$previous:refs/tags/$previous" || previous=
           fi
-          sh .github/scripts/release-body.sh "1.0.${{ github.run_number }}" "$previous" | tee "$RUNNER_TEMP/release-body.md"
+          sh .github/scripts/release-body.sh "1.0.$GITHUB_RUN_NUMBER" "$previous" | tee "$RUNNER_TEMP/release-body.md"
 
-      # Only builds of main go to the Releases page. Older releases are kept (with their download
-      # counts); make_latest makes /releases/latest point to the new one.
       - name: Publish the APK on the Releases page
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: Marquee 1.0.${{ github.run_number }}
-          make_latest: true
-          body_path: ${{ runner.temp }}/release-body.md
-          files: dist/*.apk
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: test-report-${{ github.run_number }}
-          path: app/build/reports/tests/
-          if-no-files-found: ignore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" dist/*.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Marquee 1.0.$GITHUB_RUN_NUMBER" --notes-file "$RUNNER_TEMP/release-body.md" --latest

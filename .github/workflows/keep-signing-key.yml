@@ -8,6 +8,8 @@ on:
     - cron: '37 5 * * 1,4'
   workflow_dispatch:
 
+permissions: {}
+
 jobs:
   keep:
     runs-on: ubuntu-latest

@@ -144,6 +144,11 @@ dependencies {
     implementation('com.rapid7.client:dcerpc:0.12.0') {
         exclude group: 'org.bouncycastle', module: 'bcprov-jdk15on'
     }
+    // (newer than the two above ask for: flaws found since are fixed in these)
+    constraints {
+        implementation 'org.bouncycastle:bcprov-jdk18on:1.85'
+        implementation 'com.google.guava:guava:33.7.2-android'
+    }
     implementation 'com.sigpwned:chardet4j:78.1.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'org.jetbrains.kotlinx:atomicfu:0.32.1'

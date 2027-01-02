@@ -64,6 +64,8 @@ class TrailerPanel(private val activity: Activity, ui: Ui, private val root: Fra
             view.setBackgroundColor(Color.BLACK)
             view.settings.javaScriptEnabled = true
             view.settings.domStorageEnabled = true
+            view.settings.allowFileAccess = false
+            view.settings.allowContentAccess = false
             view.settings.mediaPlaybackRequiresUserGesture = false
             view.webViewClient = object : WebViewClient() {
                 /** A link in the player (its title, the logo): YouTube's app, not this little window. */
@@ -142,6 +144,8 @@ class TrailerPanel(private val activity: Activity, ui: Ui, private val root: Fra
 
     companion object {
         fun openOutside(activity: Activity, address: String) {
+            // (a web page's link: only to other web pages, not into this or another app)
+            if (!address.startsWith("https://") && !address.startsWith("http://")) return
             try {
                 activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
             } catch (_: Exception) {

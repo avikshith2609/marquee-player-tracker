@@ -1751,7 +1751,8 @@ public class PlayerActivity extends Activity {
                     }
                 }
             };
-            ContextCompat.registerReceiver(this, mReceiver, new IntentFilter(ACTION_MEDIA_CONTROL), ContextCompat.RECEIVER_EXPORTED);
+            // (the small window's buttons send as this app: no other app can play, pause or skip)
+            ContextCompat.registerReceiver(this, mReceiver, new IntentFilter(ACTION_MEDIA_CONTROL), ContextCompat.RECEIVER_NOT_EXPORTED);
         } else {
             pipTaps.hide();
             setSubtitleTextSize();
@@ -2044,13 +2045,14 @@ public class PlayerActivity extends Activity {
                 .setConnectTimeoutMs(HTTP_CONNECT_TIMEOUT_MS)
                 .setReadTimeoutMs(HTTP_READ_TIMEOUT_MS)
                 .setAllowCrossProtocolRedirects(true);
+        String login = null;
         if (haveMedia && isNetworkUri) {
             if (mPrefs.mediaUri.getScheme().toLowerCase().startsWith("http")) {
                 // The headers the app sent (Referer, cookies, a User-Agent of its own…)
                 HashMap<String, String> headers = new HashMap<>(apiHeaders);
                 String userInfo = mPrefs.mediaUri.getUserInfo();
                 if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
-                    headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
+                    login = "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP);
                 }
                 for (Map.Entry<String, String> header : new ArrayList<>(headers.entrySet())) {
                     if (header.getKey().equalsIgnoreCase("User-Agent")) {
@@ -2110,6 +2112,10 @@ public class PlayerActivity extends Activity {
         // (external subtitles can be sped up or slowed down, see SubtitleSpeed)
         // Network folders (Just+ Player): dlna://, dav(s):// and torr(s):// are http underneath,
         // rewritten on the way out with the saved place's password; smb:// is read by SmbDataSource
+        // (the name and password in the video's address are for its server only: subtitles or pieces of the
+        // stream can come from another)
+        final String serverLogin = login;
+        final String server = login != null ? mPrefs.mediaUri.getHost() : null;
         final androidx.media3.datasource.DataSource.Factory resolvedUpstream =
                 new androidx.media3.datasource.ResolvingDataSource.Factory(
                         new DefaultDataSource.Factory(this, httpDataSourceFactory), dataSpec -> {
@@ -2119,7 +2125,9 @@ public class PlayerActivity extends Activity {
                             final Uri http = TorrFiles.speaks(dataSpec.uri) ? TorrFiles.stream(dataSpec.uri)
                                     : DavFiles.speaks(dataSpec.uri) ? DavFiles.http(dataSpec.uri) : null;
                             if (http == null) {
-                                return dataSpec;
+                                return server != null && server.equalsIgnoreCase(dataSpec.uri.getHost())
+                                        ? dataSpec.withAdditionalHeaders(Collections.singletonMap("Authorization", serverLogin))
+                                        : dataSpec;
                             }
                             final String authorization = NetworkFiles.authorization(this, dataSpec.uri);
                             final androidx.media3.datasource.DataSpec asHttp = dataSpec.buildUpon().setUri(http).build();
