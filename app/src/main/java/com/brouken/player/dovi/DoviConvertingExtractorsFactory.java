@@ -46,6 +46,8 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
     public static final String LABEL_SUFFIX = "Dolby Vision 7 → 8.1";
     /** Appended to the label of video tracks converted to HDR10+. */
     public static final String LABEL_SUFFIX_HDR10_PLUS = "Dolby Vision → HDR10+";
+    /** Appended to the label of Dolby Vision tracks played as plain HDR10, as picked. */
+    public static final String LABEL_SUFFIX_HDR10 = "Dolby Vision → HDR10";
 
     /** Converter of the most recently started profile 7 track, for diagnostics. */
     @Nullable
@@ -68,6 +70,7 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
     private final ExtractorsFactory delegate;
     @Nullable
     private final DoviSampleConverter.Mode mode;
+    private final DoviSampleConverter.SceneData sceneData;
 
     @Nullable
     public static DoviSampleConverter getLastActiveConverter() {
@@ -86,8 +89,15 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
      *     HDR10+ metadata in HEVC tracks (for the HDR format badge).
      */
     public DoviConvertingExtractorsFactory(ExtractorsFactory delegate, @Nullable DoviSampleConverter.Mode mode) {
+        this(delegate, mode, DoviSampleConverter.SceneData.FILE);
+    }
+
+    /** @param sceneData where the HDR10+ comes from; anything but the file's own needs the HDR10+ mode */
+    public DoviConvertingExtractorsFactory(ExtractorsFactory delegate, @Nullable DoviSampleConverter.Mode mode,
+                                           DoviSampleConverter.SceneData sceneData) {
         this.delegate = delegate;
         this.mode = mode;
+        this.sceneData = sceneData;
     }
 
     /** Whether the format is a video track converted to profile 8.1. */
@@ -98,6 +108,16 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
     /** Whether the format is a Dolby Vision video track converted to HDR10+. */
     public static boolean isHdr10PlusFormat(@Nullable Format format) {
         return format != null && format.label != null && format.label.endsWith(LABEL_SUFFIX_HDR10_PLUS);
+    }
+
+    /** Whether the format is a Dolby Vision video track played as plain HDR10. */
+    public static boolean isPlainHdr10Format(@Nullable Format format) {
+        return format != null && format.label != null && format.label.endsWith(LABEL_SUFFIX_HDR10);
+    }
+
+    /** Whether it's a plain HEVC track whose own HDR10+ is to be left out. */
+    static boolean shouldStrip(Format format, DoviSampleConverter.SceneData sceneData) {
+        return sceneData == DoviSampleConverter.SceneData.NONE && MimeTypes.VIDEO_H265.equals(format.sampleMimeType);
     }
 
     /** Whether a track with this format is converted in the given mode (null: no conversion). */
@@ -134,18 +154,19 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
 
     @Override
     public Extractor[] createExtractors() {
-        return wrap(delegate.createExtractors(), mode);
+        return wrap(delegate.createExtractors(), mode, sceneData);
     }
 
     @Override
     public Extractor[] createExtractors(Uri uri, Map<String, List<String>> responseHeaders) {
-        return wrap(delegate.createExtractors(uri, responseHeaders), mode);
+        return wrap(delegate.createExtractors(uri, responseHeaders), mode, sceneData);
     }
 
-    private static Extractor[] wrap(Extractor[] extractors, DoviSampleConverter.Mode mode) {
+    private static Extractor[] wrap(Extractor[] extractors, DoviSampleConverter.Mode mode,
+                                    DoviSampleConverter.SceneData sceneData) {
         final Extractor[] wrapped = new Extractor[extractors.length];
         for (int i = 0; i < extractors.length; i++) {
-            wrapped[i] = new ConvertingExtractor(extractors[i], mode);
+            wrapped[i] = new ConvertingExtractor(extractors[i], mode, sceneData);
         }
         return wrapped;
     }
@@ -154,11 +175,13 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
 
         private final Extractor delegate;
         private final DoviSampleConverter.Mode mode;
+        private final DoviSampleConverter.SceneData sceneData;
         private final List<ConvertingTrackOutput> trackOutputs = new ArrayList<>();
 
-        ConvertingExtractor(Extractor delegate, DoviSampleConverter.Mode mode) {
+        ConvertingExtractor(Extractor delegate, DoviSampleConverter.Mode mode, DoviSampleConverter.SceneData sceneData) {
             this.delegate = delegate;
             this.mode = mode;
+            this.sceneData = sceneData;
         }
 
         @Override
@@ -176,7 +199,7 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
             // New media: forget the bitrates of the previous one
             BitrateMeter.clear();
             AudioFeatures.clear();
-            delegate.init(new ConvertingExtractorOutput(output, trackOutputs, mode));
+            delegate.init(new ConvertingExtractorOutput(output, trackOutputs, mode, sceneData));
         }
 
         @Override
@@ -213,9 +236,11 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
         private final ExtractorOutput delegate;
         private final List<ConvertingTrackOutput> trackOutputs;
         private final DoviSampleConverter.Mode mode;
+        private final DoviSampleConverter.SceneData sceneData;
 
         ConvertingExtractorOutput(ExtractorOutput delegate, List<ConvertingTrackOutput> trackOutputs,
-                                  DoviSampleConverter.Mode mode) {
+                                  DoviSampleConverter.Mode mode, DoviSampleConverter.SceneData sceneData) {
+            this.sceneData = sceneData;
             this.delegate = delegate;
             this.trackOutputs = trackOutputs;
             this.mode = mode;
@@ -230,7 +255,7 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
             if (type != C.TRACK_TYPE_VIDEO) {
                 return trackOutput;
             }
-            final ConvertingTrackOutput converting = new ConvertingTrackOutput(trackOutput, mode);
+            final ConvertingTrackOutput converting = new ConvertingTrackOutput(trackOutput, mode, sceneData);
             trackOutputs.add(converting);
             // Outside the converter: the bitrate of the file, before the enhancement layer is dropped
             return new MeteringTrackOutput(converting, BitrateMeter.TYPE_VIDEO, id);
@@ -421,6 +446,7 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
 
         private final TrackOutput delegate;
         private final DoviSampleConverter.Mode mode;
+        private final DoviSampleConverter.SceneData sceneData;
         private final DoviSampleConverter converter;
         private final ParsableByteArray scratch = new ParsableByteArray();
         private final byte[] sizePrefix = new byte[4];
@@ -438,14 +464,20 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
         }
 
         ConvertingTrackOutput(TrackOutput delegate, DoviSampleConverter.Mode mode) {
+            this(delegate, mode, DoviSampleConverter.SceneData.FILE);
+        }
+
+        ConvertingTrackOutput(TrackOutput delegate, DoviSampleConverter.Mode mode, DoviSampleConverter.SceneData sceneData) {
             this.delegate = delegate;
             this.mode = mode;
-            this.converter = new DoviSampleConverter(mode);
+            this.sceneData = sceneData;
+            this.converter = new DoviSampleConverter(mode, sceneData);
         }
 
         void reset() {
             pendingLength = 0;
             pendingHasOtherParts = false;
+            converter.onSeek();
         }
 
         @Override
@@ -455,6 +487,15 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
 
         @Override
         public void format(Format format) {
+            if (shouldStrip(format, sceneData)) {
+                // (the same video, without the HDR10+ in it)
+                observing = false;
+                active = true;
+                lastActiveConverter = converter;
+                lastObservedHdr10Plus = 0;
+                delegate.format(format);
+                return;
+            }
             if (!shouldConvert(format, mode)) {
                 if (active || observing) {
                     flushPendingUnchanged();
@@ -475,8 +516,12 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
             lastActiveConverter = converter;
             final Format converted;
             if (mode == DoviSampleConverter.Mode.HDR10_PLUS) {
-                // Plain HEVC (HDR10 base layer) with in-band HDR10+ metadata.
-                converted = withLabelSuffix(format, LABEL_SUFFIX_HDR10_PLUS)
+                // Plain HEVC (HDR10 base layer) with in-band HDR10+ metadata, unless none is wanted.
+                final boolean plain = sceneData == DoviSampleConverter.SceneData.NONE;
+                if (plain) {
+                    lastObservedHdr10Plus = 0;
+                }
+                converted = withLabelSuffix(format, plain ? LABEL_SUFFIX_HDR10 : LABEL_SUFFIX_HDR10_PLUS)
                         .setSampleMimeType(MimeTypes.VIDEO_H265)
                         .setCodecs(null)
                         .setInitializationData(DoviSampleConverter.filterInitializationData(format.initializationData))
@@ -683,6 +728,8 @@ public final class DoviConvertingExtractorsFactory implements ExtractorsFactory 
                     + " elNalDropped=" + converter.getDroppedElNalUnitCount()
                     + " elType=" + converter.getLastElType()
                     + " hdr10PlusSei=" + converter.getInsertedHdr10PlusSeiCount()
+                    + " own=" + converter.getExistingHdr10PlusSeiCount()
+                    + " repeated=" + converter.getRepeatedHdr10PlusSeiCount()
                     + (converter.getLastError() != null ? " lastError=" + converter.getLastError() : ""));
         }
     }

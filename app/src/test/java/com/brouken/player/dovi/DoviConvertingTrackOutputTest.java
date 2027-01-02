@@ -297,6 +297,46 @@ public class DoviConvertingTrackOutputTest {
     }
 
     @Test
+    public void plainHdr10LeavesOutTheScenesBrightness() throws Exception {
+        createAccessUnit();
+        final byte[] sei = Hdr10PlusGenerator.fromLevel1(0, 3000, 1500).toSeiNalUnit();
+        final byte[] sample = concat(SC, sei, SC, slice);
+
+        // Dolby Vision: its HDR10 base layer, and it says so
+        final CapturingTrackOutput dolby = new CapturingTrackOutput();
+        final TrackOutput dolbyOutput = new DoviConvertingExtractorsFactory.ConvertingTrackOutput(
+                dolby, DoviSampleConverter.Mode.HDR10_PLUS, DoviSampleConverter.SceneData.NONE);
+        dolbyOutput.format(new Format.Builder().setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION).setCodecs("dvhe.08.06").build());
+        assertEquals(MimeTypes.VIDEO_H265, dolby.format.sampleMimeType);
+        assertTrue(DoviConvertingExtractorsFactory.isPlainHdr10Format(dolby.format));
+        assertTrue(!DoviConvertingExtractorsFactory.isHdr10PlusFormat(dolby.format));
+        dolbyOutput.sampleData(new ParsableByteArray(accessUnit), accessUnit.length);
+        dolbyOutput.sampleMetadata(0, C.BUFFER_FLAG_KEY_FRAME, accessUnit.length, 0, null);
+        assertArrayEquals(concat(SC, slice), dolby.samples.get(0));
+
+        // HEVC with HDR10+: the same video without it
+        final Format hevc = new Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265).setCodecs("hvc1.2.4.L153").build();
+        final CapturingTrackOutput plain = new CapturingTrackOutput();
+        final TrackOutput plainOutput = new DoviConvertingExtractorsFactory.ConvertingTrackOutput(
+                plain, DoviSampleConverter.Mode.HDR10_PLUS, DoviSampleConverter.SceneData.NONE);
+        plainOutput.format(hevc);
+        assertEquals(hevc, plain.format);
+        plainOutput.sampleData(new ParsableByteArray(sample), sample.length);
+        plainOutput.sampleMetadata(0, C.BUFFER_FLAG_KEY_FRAME, sample.length, 0, null);
+        assertArrayEquals(concat(SC, slice), plain.samples.get(0));
+        assertEquals(0, DoviConvertingExtractorsFactory.getLastObservedHdr10Plus());
+
+        // ... and with it, unless asked otherwise
+        final CapturingTrackOutput kept = new CapturingTrackOutput();
+        final TrackOutput keptOutput = new DoviConvertingExtractorsFactory.ConvertingTrackOutput(
+                kept, DoviSampleConverter.Mode.HDR10_PLUS);
+        keptOutput.format(hevc);
+        keptOutput.sampleData(new ParsableByteArray(sample), sample.length);
+        keptOutput.sampleMetadata(0, C.BUFFER_FLAG_KEY_FRAME, sample.length, 0, null);
+        assertArrayEquals(sample, kept.samples.get(0));
+    }
+
+    @Test
     public void hdr10PlusModeSkipsHlgAndProfile7OnlyModeSkipsProfile8() throws Exception {
         createAccessUnit();
         // Profile 8.4 (HLG base layer): not converted to HDR10+

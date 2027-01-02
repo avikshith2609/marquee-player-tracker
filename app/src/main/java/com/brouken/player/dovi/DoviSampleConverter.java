@@ -18,7 +18,8 @@ import java.util.List;
  * <ul>
  *   <li>enhancement layer and RPU NAL units are dropped, leaving a plain HDR10 HEVC stream,</li>
  *   <li>a prefix SEI with HDR10+ metadata derived from the RPU (L1, or L6 as fallback) is
- *       inserted before the first slice, unless the access unit already carries HDR10+.</li>
+ *       inserted before the first slice, unless the file carries HDR10+ of its own (see
+ *       {@link SceneData}).</li>
  * </ul>
  * Not thread safe: use one instance per track (the counters can be read from other threads).
  */
@@ -26,12 +27,29 @@ public final class DoviSampleConverter {
 
     public enum Mode { PROFILE_8_1, HDR10_PLUS }
 
+    /** What tells the screen how bright each scene is ({@link Mode#HDR10_PLUS}). */
+    public enum SceneData {
+        /** The file's own HDR10+, or made from Dolby Vision when it has none. */
+        FILE,
+        /** Made from Dolby Vision, even when the file has its own. */
+        DOLBY_VISION,
+        /** None: plain HDR10. */
+        NONE
+    }
+
+    /**
+     * Frames without HDR10+ in a file that has its own go on with the last one, this many at most. (Filled in
+     * from Dolby Vision, which doesn't say quite the same, the picture got lighter and darker between them.)
+     */
+    private static final int OWN_LASTS = 720;
+
     public static final int NAL_UNSPEC62 = 62;
     public static final int NAL_UNSPEC63 = 63;
 
     private static final byte[] START_CODE = {0, 0, 0, 1};
 
     private final Mode mode;
+    private final SceneData sceneData;
 
     private byte[] output = new byte[256 * 1024];
     private int outputLength;
@@ -41,6 +59,10 @@ public final class DoviSampleConverter {
     private int[] nalEnds = new int[64];
     private int[] lastLevel1;
     private int[] lastLevel6;
+    /** The file's own HDR10+, as a NAL unit, and how many frames ago it was there; -1: it has none. */
+    private byte[] lastOwn;
+    private int ownAgo = -1;
+    private volatile long repeatedHdr10PlusSei;
     private volatile long insertedHdr10PlusSei;
     private volatile long existingHdr10PlusSei;
     private volatile Hdr10PlusMetadata lastHdr10Plus;
@@ -52,7 +74,17 @@ public final class DoviSampleConverter {
     }
 
     public DoviSampleConverter(Mode mode) {
+        this(mode, SceneData.FILE);
+    }
+
+    public DoviSampleConverter(Mode mode, SceneData sceneData) {
         this.mode = mode;
+        this.sceneData = sceneData;
+    }
+
+    /** Another place in the file: what the last frames said isn't about the next ones. */
+    void onSeek() {
+        lastOwn = null;
     }
 
     public Mode getMode() {
@@ -149,13 +181,29 @@ public final class DoviSampleConverter {
 
         byte[] sei = null;
         if (hasHdr10Plus) {
+            ownAgo = 0;
+            lastOwn = Hdr10PlusMetadata.onlyHdr10Plus(data, nalStarts[hdr10PlusNal], nalEnds[hdr10PlusNal] - nalStarts[hdr10PlusNal]);
+        } else if (ownAgo >= 0 && ++ownAgo > OWN_LASTS) {
+            ownAgo = -1;
+            lastOwn = null;
+        }
+        if (hasHdr10Plus) {
             // Hybrid file (Dolby Vision + HDR10+): keep the original HDR10+ metadata.
             existingHdr10PlusSei++;
+        }
+        if (sceneData == SceneData.NONE) {
+            lastHdr10Plus = null;
+        } else if (hasHdr10Plus && sceneData == SceneData.FILE) {
             final Hdr10PlusMetadata original = Hdr10PlusMetadata.parseSei(
                     data, nalStarts[hdr10PlusNal], nalEnds[hdr10PlusNal] - nalStarts[hdr10PlusNal]);
             if (original != null) {
                 lastHdr10Plus = original;
                 lastHdr10PlusFromFile = true;
+            }
+        } else if (ownAgo > 0 && sceneData == SceneData.FILE) {
+            sei = lastOwn;
+            if (sei != null) {
+                repeatedHdr10PlusSei++;
             }
         } else {
             final Hdr10PlusMetadata metadata;
@@ -168,6 +216,7 @@ public final class DoviSampleConverter {
             }
             if (metadata != null) {
                 sei = metadata.toSeiNalUnit();
+                insertedHdr10PlusSei++;
                 lastHdr10Plus = metadata;
                 lastHdr10PlusFromFile = false;
             }
@@ -191,8 +240,17 @@ public final class DoviSampleConverter {
                 // Prefix SEI before the first VCL NAL unit (slice) of the access unit.
                 append(START_CODE, 0, 4);
                 append(sei, 0, sei.length);
-                insertedHdr10PlusSei++;
                 sei = null;
+            }
+            if (sceneData != SceneData.FILE && nalType == Hdr10PlusMetadata.NAL_SEI_PREFIX
+                    && Hdr10PlusMetadata.isHdr10PlusSei(data, start, nalLength)) {
+                // The file's own isn't wanted; whatever else is in there is
+                final byte[] others = Hdr10PlusMetadata.withoutHdr10Plus(data, start, nalLength);
+                if (others != null) {
+                    append(START_CODE, 0, 4);
+                    append(others, 0, others.length);
+                }
+                continue;
             }
             append(START_CODE, 0, 4);
             append(data, start, nalLength);
@@ -254,6 +312,16 @@ public final class DoviSampleConverter {
 
     public long getExistingHdr10PlusSeiCount() {
         return existingHdr10PlusSei;
+    }
+
+    /** The HDR10+ that's played is the file's own. */
+    public boolean keepsFileHdr10Plus() {
+        return sceneData == SceneData.FILE && existingHdr10PlusSei > 0;
+    }
+
+    /** Frames the file's own HDR10+ was missing on, which went on with the last one. */
+    public long getRepeatedHdr10PlusSeiCount() {
+        return repeatedHdr10PlusSei;
     }
 
     /** The HDR10+ metadata of the last frame (generated, or the file's own), or null. */

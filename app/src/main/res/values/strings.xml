@@ -322,6 +322,11 @@
     <!-- The way back from a sub-panel to the subtitle panel: "‹ Subtitles" -->
     <string name="panel_subtitles">Subtitles</string>
     <!-- "Resume from 12:34" -->
+    <string name="scene_data">HDR scene brightness</string>
+    <string name="scene_data_file">HDR10+ from the file</string>
+    <string name="scene_data_dolby">From Dolby Vision</string>
+    <string name="scene_data_none">Off (plain HDR10)</string>
+    <string name="scene_data_hint">This tells the screen how bright each scene is. If dark scenes turn foggy for a moment, try another one. Kept for this video.</string>
     <string name="resume_from">Resume from %1$s</string>
     <string name="resume_start_over">Start over</string>
     <string name="pref_resume">A video you started before</string>
