@@ -6849,28 +6849,56 @@ public class PlayerActivity extends Activity {
             screen.setAlpha(0f);
             screen.setVisibility(View.VISIBLE);
             screen.animate().alpha(1f).setDuration(frameRendered ? 400 : 250).start();
-            // The logo (or title) grows in from small, then breathes: 95 % to 105 % and back, eased,
-            // about every 1.4 s, so it's plainly moving
-            for (int id : new int[]{R.id.ncp_loading_logo, R.id.ncp_loading_title}) {
-                final View view = screen.findViewById(id);
-                final android.animation.ObjectAnimator grow = android.animation.ObjectAnimator.ofPropertyValuesHolder(view,
-                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 0.72f, 1.05f),
-                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.72f, 1.05f),
-                        android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0f, 1f));
-                grow.setDuration(750);
-                grow.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
-                final android.animation.ObjectAnimator pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(view,
-                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.05f, 0.95f),
-                        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.05f, 0.95f));
-                pulse.setDuration(1400);
-                pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
-                pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-                pulse.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
-                final android.animation.AnimatorSet motion = new android.animation.AnimatorSet();
-                motion.playSequentially(grow, pulse);
-                motion.start();
-                view.setTag(R.id.ncp_loading_logo, motion);
+            if (resumeChoice != null) {
+                // (asked whether to resume: it waits for an answer, it isn't busy)
+                stillLoadingTitle();
+            } else {
+                moveLoadingTitle(true);
             }
+        }
+    }
+
+    /**
+     * The logo (or title) breathes: 95 % to 105 % and back, eased, about every 1.4 s, so it's plainly moving.
+     * {@code arriving}: it grows in from small first.
+     */
+    private void moveLoadingTitle(boolean arriving) {
+        stillLoadingTitle();
+        for (int id : new int[]{R.id.ncp_loading_logo, R.id.ncp_loading_title}) {
+            final View view = loadingScreen.findViewById(id);
+            final float from = arriving ? 0.72f : 1f;
+            final android.animation.ObjectAnimator grow = android.animation.ObjectAnimator.ofPropertyValuesHolder(view,
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, from, 1.05f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, from, 1.05f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, arriving ? 0f : 1f, 1f));
+            grow.setDuration(750);
+            grow.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+            final android.animation.ObjectAnimator pulse = android.animation.ObjectAnimator.ofPropertyValuesHolder(view,
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1.05f, 0.95f),
+                    android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1.05f, 0.95f));
+            pulse.setDuration(1400);
+            pulse.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            pulse.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            pulse.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            final android.animation.AnimatorSet motion = new android.animation.AnimatorSet();
+            motion.playSequentially(grow, pulse);
+            motion.start();
+            view.setTag(R.id.ncp_loading_logo, motion);
+        }
+    }
+
+    /** The logo (or title) stands still, at its own size. */
+    private void stillLoadingTitle() {
+        for (int id : new int[]{R.id.ncp_loading_logo, R.id.ncp_loading_title}) {
+            final View view = loadingScreen.findViewById(id);
+            final Object motion = view.getTag(R.id.ncp_loading_logo);
+            if (motion instanceof android.animation.Animator) {
+                ((android.animation.Animator) motion).cancel();
+                view.setTag(R.id.ncp_loading_logo, null);
+            }
+            view.setScaleX(1f);
+            view.setScaleY(1f);
+            view.setAlpha(1f);
         }
     }
 
@@ -7008,15 +7036,7 @@ public class PlayerActivity extends Activity {
     private void loadingScreenGone(FrameLayout screen) {
         loadingScreenLeaving = false;
         screen.setVisibility(View.GONE);
-        for (int id : new int[]{R.id.ncp_loading_logo, R.id.ncp_loading_title}) {
-            final Object pulse = screen.findViewById(id).getTag(R.id.ncp_loading_logo);
-            if (pulse instanceof android.animation.Animator) {
-                ((android.animation.Animator) pulse).cancel();
-            }
-            screen.findViewById(id).setScaleX(1f);
-            screen.findViewById(id).setScaleY(1f);
-            screen.findViewById(id).setAlpha(1f);
-        }
+        stillLoadingTitle();
         final GlassBackdrop glass = GlassBackdrop.current();
         if (glass != null) {
             glass.release(screen);
@@ -8392,6 +8412,9 @@ public class PlayerActivity extends Activity {
         androidx.core.view.ViewCompat.requestApplyInsets(screen);
         resumeChoice = screen;
         playerView.setQuiet(true);
+        if (loadingScreen != null) {
+            stillLoadingTitle();
+        }
         if (playerView.getSubtitleView() != null) {
             playerView.getSubtitleView().setAlpha(0f);
         }
@@ -8447,6 +8470,9 @@ public class PlayerActivity extends Activity {
             }
             if (player == null || player.getPlaybackState() != Player.STATE_BUFFERING) {
                 hideLoadingScreen();
+            } else if (loadingScreen != null && loadingScreen.getVisibility() == View.VISIBLE && !loadingScreenLeaving) {
+                // (answered before the video is ready: now it's loading)
+                moveLoadingTitle(false);
             }
         }
         playerView.setQuiet(false);
