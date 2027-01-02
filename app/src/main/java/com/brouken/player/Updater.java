@@ -1,5 +1,3 @@
-    /** Where the releases' files are. */
-    private static final String DOWNLOADS = "https://github.com/avikshith2609/";
 package com.brouken.player;
 
 import android.app.Activity;
@@ -40,6 +38,8 @@ import okhttp3.ResponseBody;
  */
 public final class Updater {
 
+    /** Where the releases' files are. */
+    private static final String DOWNLOADS = "https://github.com/avikshith2609/";
     private static final String LATEST = "https://api.github.com/repos/avikshith2609/marquee-player-tracker/releases/latest";
     /** The repository's name before it was renamed (GitHub redirects it; it's asked if the new one isn't found). */
     private static final String LATEST_OLD = "https://api.github.com/repos/avikshith2609/NCP-Nuvio-Companion-Player-/releases/latest";

@@ -135,6 +135,14 @@ jobs:
             -Pandroid.injected.signing.key.alias="$ALIAS" \
             -Pandroid.injected.signing.key.password="$PASS"
 
+      - name: TEMP what is in the app
+        continue-on-error: true
+        run: |
+          m=$(find app/build/outputs/mapping -name mapping.txt | head -1)
+          for c in org.bouncycastle.crypto.engines.GOST28147 org.bouncycastle.asn1.x509.PKIXNameConstraint org.bouncycastle.crypto.signers.RSADigestSigner org.bouncycastle.jce.provider.X509LDAP org.bouncycastle org.apache.commons.io.input.XmlStreamReader org.apache.commons.io org.apache.commons.lang3.ClassUtils org.apache.commons.lang3 com.google.common.collect.CompactHash com.google.common.collect.MapMakerInternalMap com.google.common; do
+            echo "INAPP $c $(grep -cE "^$(echo $c | sed 's/\./\\./g')[^ ]* -> " $m)"
+          done
+
       - name: Collect APK
         run: |
           mkdir -p dist
