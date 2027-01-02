@@ -1,8 +1,12 @@
+    /** Where the releases' files are. */
+    private static final String DOWNLOADS = "https://github.com/avikshith2609/";
 package com.brouken.player;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
@@ -158,7 +162,7 @@ public final class Updater {
                     apk = asset.optString("browser_download_url");
                 }
             }
-            if (apk == null || apk.isEmpty()) {
+            if (apk == null || !apk.startsWith(DOWNLOADS)) {
                 return null;
             }
             return new Release(Integer.parseInt(matcher.group(1)), json.optString("name"),
@@ -247,7 +251,11 @@ public final class Updater {
             } catch (Exception e) {
                 done = false;
             }
-            final boolean ok = done;
+            // Only ever this app: Android then also makes sure it's signed with the same key
+            final boolean ok = done && isThisApp(activity, file);
+            if (!ok) {
+                file.delete();
+            }
             main.post(() -> {
                 dialog.dismiss();
                 if (!ok) {
@@ -257,6 +265,12 @@ public final class Updater {
                 install(activity, file);
             });
         }, "UpdateDownload").start();
+    }
+
+    /** Whether the APK is an update of this app, not some other app under its name. */
+    static boolean isThisApp(Context context, File apk) {
+        final PackageInfo info = context.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+        return info != null && context.getPackageName().equals(info.packageName);
     }
 
     /** Android's installer asks (and, the first time, asks to allow installs from Prism Player). */

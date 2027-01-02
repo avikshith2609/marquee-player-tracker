@@ -129,7 +129,7 @@ async function openHls(video, url) {
   }
   let Hls;
   try {
-    Hls = (await import('https://cdn.jsdelivr.net/npm/hls.js@1.6/dist/hls.mjs')).default;
+    Hls = (await import('https://cdn.jsdelivr.net/npm/hls.js@1.6.10/dist/hls.mjs')).default;
   } catch {
     throw new CannotPlay('format');
   }
